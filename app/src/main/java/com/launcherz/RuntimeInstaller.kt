@@ -12,6 +12,7 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import org.json.JSONObject
 
 /**
  * Imports Amphora's .tar.xz runtime archive into app-private storage.
@@ -89,8 +90,23 @@ class RuntimeInstaller(private val context: Context) {
                 }
             }
             require(fileCount > 0) { "Tidak ada file yang berhasil diekstrak" }
-            require(File(temporary, "amphora-runtime.json").isFile) {
-                "Manifest amphora-runtime.json tidak ditemukan; file ini bukan paket runtime Amphora yang dikenali"
+            val manifestFile = File(temporary, "amphora-runtime.json")
+            require(manifestFile.isFile) {
+                "Manifest amphora-runtime.json tidak ditemukan; pilih arsip runtime resmi Amphora (.tar.xz)"
+            }
+            val manifest = JSONObject(manifestFile.readText())
+            require(manifest.optInt("format", -1) == 1) { "Format manifest runtime tidak didukung" }
+            require(manifest.optString("abi") == "arm64-v8a") { "Runtime ini bukan paket Android ARM64" }
+            val loaderPath = manifest.optString("loader")
+            val serverPath = manifest.optString("server")
+            require(loaderPath.startsWith("lib/") && File(temporary, loaderPath).isFile) {
+                "Wine loader tidak ditemukan di dalam paket runtime"
+            }
+            require(serverPath.startsWith("bin/") && File(temporary, serverPath).isFile) {
+                "Wineserver tidak ditemukan di dalam paket runtime"
+            }
+            require(File(temporary, "lib/libvulkan_wrapper.so").isFile) {
+                "Vulkan Wrapper tidak ditemukan di dalam paket runtime"
             }
             onProgress(0.99f, "Menyimpan runtime")
             destination.deleteRecursively()
