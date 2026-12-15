@@ -44,8 +44,4 @@ jobs:
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           TAG="launcherz-build-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" "$APK" \\
-            --repo "$GITHUB_REPOSITORY" \\
-            --title "LauncherZ build ${GITHUB_RUN_NUMBER}" \\
-            --notes "Automated debug APK build from commit ${GITHUB_SHA}." \\
-            --prerelease
+          gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --title "LauncherZ build ${GITHUB_RUN_NUMBER}" --notes "Automated debug APK build from commit ${GITHUB_SHA}." --prerelease
