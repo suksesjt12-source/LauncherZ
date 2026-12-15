@@ -4,18 +4,22 @@ import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import java.io.BufferedInputStream
 import java.io.File
-import java.util.zip.ZipFile
+import java.io.FileInputStream
+import java.io.FileOutputStream
 
 /**
- * Imports a selected ZIP runtime bundle into app-private storage.
- * Package extraction is not the same as loading or executing native runtime code.
+ * Imports Amphora's official .tar.xz runtime archive into app-private storage.
+ * Extraction is package management only; it does not load or execute native code.
  */
 class RuntimeInstaller(private val context: Context) {
     suspend fun install(uri: Uri, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
-        val staging = File(context.cacheDir, "amphora-runtime-import.zip")
+        val staging = File(context.cacheDir, "amphora-runtime.tar.xz")
         context.contentResolver.openInputStream(uri)?.use { input ->
-            staging.outputStream().use { output -> input.copyTo(output) }
+            FileOutputStream(staging).use { output -> input.copyTo(output) }
         } ?: error("Tidak dapat membaca file yang dipilih")
         require(staging.length() > 0L) { "File kosong" }
 
@@ -25,11 +29,22 @@ class RuntimeInstaller(private val context: Context) {
         temporary.mkdirs()
 
         try {
-            ZipFile(staging).use { zip ->
-                val entries = zip.entries().toList()
-                require(entries.isNotEmpty()) { "Arsip tidak memiliki isi" }
-                val total = entries.size.coerceAtLeast(1)
-                entries.forEachIndexed { index, entry ->
+            // First pass: calculate the unpacked byte total for a meaningful percentage.
+            var totalBytes = 0L
+            openTar(staging).use { tar ->
+                while (true) {
+                    val entry = tar.nextTarEntry ?: break
+                    require(tar.canReadEntryData(entry)) { "Entri arsip tidak dapat dibaca: " + entry.name }
+                    if (!entry.isDirectory) totalBytes += entry.size.coerceAtLeast(0L)
+                }
+            }
+            require(totalBytes > 0L) { "Arsip tidak berisi file runtime" }
+
+            var extractedBytes = 0L
+            var fileCount = 0
+            openTar(staging).use { tar ->
+                while (true) {
+                    val entry = tar.nextTarEntry ?: break
                     val output = File(temporary, entry.name)
                     val root = temporary.canonicalPath + File.separator
                     require(output.canonicalPath == temporary.canonicalPath || output.canonicalPath.startsWith(root)) {
@@ -39,12 +54,23 @@ class RuntimeInstaller(private val context: Context) {
                         output.mkdirs()
                     } else {
                         output.parentFile?.mkdirs()
-                        zip.getInputStream(entry).use { input ->
-                            output.outputStream().use { target -> input.copyTo(target) }
+                        FileOutputStream(output).use { target ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            while (true) {
+                                val count = tar.read(buffer)
+                                if (count < 0) break
+                                target.write(buffer, 0, count)
+                                extractedBytes += count
+                                onProgress((extractedBytes.toFloat() / totalBytes).coerceIn(0f, 1f))
+                            }
                         }
+                        fileCount++
                     }
-                    onProgress((index + 1).toFloat() / total)
                 }
+            }
+            require(fileCount > 0) { "Tidak ada file yang berhasil diekstrak" }
+            require(File(temporary, "amphora-runtime.json").isFile) {
+                "Manifest amphora-runtime.json tidak ditemukan; file ini bukan paket runtime Amphora yang dikenali"
             }
             destination.deleteRecursively()
             check(temporary.renameTo(destination)) { "Tidak dapat menyimpan runtime ke penyimpanan aplikasi" }
@@ -56,4 +82,7 @@ class RuntimeInstaller(private val context: Context) {
             staging.delete()
         }
     }
+
+    private fun openTar(file: File): TarArchiveInputStream =
+        TarArchiveInputStream(XZCompressorInputStream(BufferedInputStream(FileInputStream(file))))
 }
