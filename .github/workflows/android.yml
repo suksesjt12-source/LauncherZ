@@ -36,7 +36,7 @@ jobs:
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --list --channel=3 | grep -E "platforms;android-37|build-tools;36" || true
-          "$SDKMANAGER" --channel=3 "platforms;android-37" "platform-tools"
+          "$SDKMANAGER" --channel=3 "platforms;android-37.2" "platform-tools"
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Publish APK to GitHub Release
