@@ -21,108 +21,288 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
+import build.amphora.sdk.AmphoraSdk
+import build.amphora.sdk.engine.RuntimeState
+import build.amphora.sdk.library.AddResult
+import build.amphora.sdk.library.Game
+import build.amphora.sdk.session.LaunchResult
+import build.amphora.sdk.session.LaunchTarget
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
-
-private data class GameEntry(val name: String, val folderUri: String)
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    private val games = mutableStateListOf<GameEntry>()
-    private var runtimeStatus by mutableStateOf("Runtime belum dipasang")
+    private val sdk by lazy { AmphoraSdk.get(applicationContext) }
+    private var games by mutableStateOf<List<Game>>(emptyList())
+    private var runtimeState by mutableStateOf<RuntimeState>(RuntimeState.Checking)
     private var progress by mutableFloatStateOf(0f)
     private var progressLabel by mutableStateOf("")
     private var busy by mutableStateOf(false)
-    private var message by mutableStateOf("Pilih folder game PC untuk menambahkannya ke pustaka.")
+    private var message by mutableStateOf("Pilih folder game PC untuk mengimpornya.")
+    private var pendingExecutables by mutableStateOf<List<File>>(emptyList())
+    private var pendingGameRoot by mutableStateOf<File?>(null)
 
-    private val gameFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) importGameFolder(uri)
-    }
-    private val runtimePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) installRuntime(uri)
-    }
+    private val gameFolderPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) importGameFolder(uri)
+        }
+    private val runtimePicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) installRuntime(uri)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        loadGames()
-        if (getPreferences(MODE_PRIVATE).getString("runtime_dir", null) != null) {
-            runtimeStatus = "Runtime Amphora tersimpan"
+
+        lifecycleScope.launch {
+            sdk.library.games.collect { value -> games = value.orEmpty().filterNot { it.hidden } }
         }
+        lifecycleScope.launch {
+            sdk.runtime.state.collect { state ->
+                runtimeState = state
+                when (state) {
+                    RuntimeState.Checking -> {
+                        if (!busy) runtimeStatusMessage("Memeriksa runtime...")
+                    }
+                    is RuntimeState.Missing -> {
+                        if (!busy) runtimeStatusMessage("Runtime belum dipasang")
+                    }
+                    is RuntimeState.Working -> {
+                        busy = true
+                        progress = state.fraction.coerceIn(0f, 1f)
+                        progressLabel = state.phase.label
+                        message = "Memasang runtime Amphora..."
+                    }
+                    is RuntimeState.Ready -> {
+                        busy = false
+                        progress = 1f
+                        progressLabel = "Runtime siap • 100%"
+                        message = "Runtime Amphora terverifikasi dan siap digunakan."
+                    }
+                    is RuntimeState.Failed -> {
+                        busy = false
+                        progressLabel = ""
+                        message = "Pemasangan runtime gagal: ${state.error.message}"
+                    }
+                }
+            }
+        }
+
         setContent {
             LauncherZTheme {
                 LauncherScreen(
                     games = games,
-                    runtimeStatus = runtimeStatus,
+                    runtimeReady = runtimeState is RuntimeState.Ready,
                     progress = progress,
                     progressLabel = progressLabel,
                     busy = busy,
                     message = message,
-                    onAddGame = { gameFolderPicker.launch(null) },
-                    onInstallRuntime = { runtimePicker.launch(arrayOf("*/*")) },
-                    onPlay = { message = "Integrasi eksekusi Amphora belum tersedia. Game belum dijalankan." }
+                    pendingExecutables = pendingExecutables,
+                    pendingRoot = pendingGameRoot,
+                    onAddGame = { if (!busy) gameFolderPicker.launch(null) },
+                    onInstallRuntime = { if (!busy) runtimePicker.launch(arrayOf("*/*")) },
+                    onChooseExecutable = ::registerExecutable,
+                    onCancelExecutableChoice = {
+                        pendingExecutables = emptyList()
+                        pendingGameRoot = null
+                    },
+                    onPlay = ::playGame
                 )
             }
         }
     }
 
-    private fun importGameFolder(uri: Uri) {
-        try {
-            contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (_: SecurityException) { }
-        val document = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, uri)
-        val displayName = document?.name?.takeIf { it.isNotBlank() } ?: "Game " + (games.size + 1)
-        if (games.none { it.folderUri == uri.toString() }) {
-            games.add(GameEntry(displayName, uri.toString()))
-            saveGames()
-        }
-        message = "Folder game '$displayName' berhasil ditambahkan."
+    private fun runtimeStatusMessage(value: String) {
+        message = value
     }
 
     private fun installRuntime(uri: Uri) {
         if (busy) return
+        val artifact = sdk.recipe.runtime
+        val sideloadDir = sdk.sideloadDir
+        if (sideloadDir == null) {
+            message = "Penyimpanan side-load runtime tidak tersedia pada perangkat ini."
+            return
+        }
         busy = true
         progress = 0f
-        progressLabel = "Menyiapkan instalasi..."
-        message = "Memeriksa paket runtime..."
+        progressLabel = "Menyalin paket runtime"
+        message = "Menyalin arsip Amphora..."
         lifecycleScope.launch {
             try {
-                val result = RuntimeInstaller(this@MainActivity).install(uri) { value, phase ->
-                    runOnUiThread {
-                        progress = value
-                        progressLabel = phase
+                withContext(Dispatchers.IO) {
+                    sideloadDir.mkdirs()
+                    val target = File(sideloadDir, artifact.archiveName)
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(target).use { output ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            var copied = 0L
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                output.write(buffer, 0, count)
+                                copied += count
+                                withContext(Dispatchers.Main) {
+                                    progress = if (artifact.size > 0) {
+                                        (copied.toFloat() / artifact.size * 0.10f).coerceIn(0f, 0.10f)
+                                    } else 0.05f
+                                }
+                            }
+                        }
+                    } ?: error("File runtime tidak dapat dibaca")
+                    require(target.length() == artifact.size) {
+                        "Ukuran arsip tidak cocok. Diperlukan ${artifact.size} byte."
                     }
                 }
-                getPreferences(MODE_PRIVATE).edit().putString("runtime_dir", result.absolutePath).apply()
-                progress = 1f
-                progressLabel = "Selesai • 100%"
-                runtimeStatus = "Runtime Amphora terpasang"
-                message = "Runtime berhasil diekstrak dan disimpan."
+                progress = 0.10f
+                progressLabel = "Memverifikasi dan mengekstrak runtime"
+                message = "SDK Amphora sedang memverifikasi SHA-256 dan memasang runtime."
+                sdk.runtime.refresh()
+                sdk.runtime.install()
             } catch (error: Exception) {
-                message = "Instalasi gagal: " + (error.message ?: "format paket tidak valid")
-            } finally {
                 busy = false
+                progressLabel = ""
+                message = "Gagal menyiapkan runtime: ${error.message ?: error.javaClass.simpleName}"
             }
         }
     }
 
-    private fun saveGames() {
-        val array = JSONArray()
-        games.forEach { game ->
-            array.put(JSONObject().put("name", game.name).put("uri", game.folderUri))
-        }
-        getPreferences(MODE_PRIVATE).edit().putString("games", array.toString()).apply()
-    }
-
-    private fun loadGames() {
-        val raw = getPreferences(MODE_PRIVATE).getString("games", null) ?: return
+    private fun importGameFolder(uri: Uri) {
+        if (busy) return
         try {
-            val array = JSONArray(raw)
-            for (i in 0 until array.length()) {
-                val item = array.getJSONObject(i)
-                games.add(GameEntry(item.getString("name"), item.getString("uri")))
+            contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: SecurityException) {
+            // The provider may not offer persistable access; the active import can still proceed.
+        }
+
+        val source = DocumentFile.fromTreeUri(this, uri)
+        if (source == null || !source.isDirectory) {
+            message = "Folder game tidak dapat dibaca."
+            return
+        }
+
+        busy = true
+        progress = 0f
+        progressLabel = "Menghitung isi folder game"
+        message = "Menyalin folder game ke penyimpanan aplikasi agar dapat dipakai SDK Amphora."
+        lifecycleScope.launch {
+            try {
+                val destination = withContext(Dispatchers.IO) {
+                    val gameRoot = File(filesDir, "games/${UUID.randomUUID()}")
+                    gameRoot.mkdirs()
+                    val total = measureDocumentTree(source).coerceAtLeast(1L)
+                    var copied = 0L
+                    copyDocumentTree(source, gameRoot) { delta ->
+                        copied += delta
+                        val value = (copied.toFloat() / total * 0.98f).coerceIn(0f, 0.98f)
+                        runOnUiThread {
+                            progress = value
+                            progressLabel = "Menyalin folder game"
+                        }
+                    }
+                    gameRoot
+                }
+                val executables = withContext(Dispatchers.IO) {
+                    destination.walkTopDown()
+                        .filter { it.isFile && it.extension.equals("exe", ignoreCase = true) }
+                        .sortedBy { it.relativeTo(destination).path.lowercase() }
+                        .toList()
+                }
+                busy = false
+                progress = 1f
+                progressLabel = "Impor folder selesai • 100%"
+                if (executables.isEmpty()) {
+                    message = "Folder disalin, tetapi tidak ditemukan file .exe."
+                    return@launch
+                }
+                pendingGameRoot = destination
+                pendingExecutables = executables
+                message = "Pilih executable utama game yang akan didaftarkan."
+            } catch (error: Exception) {
+                busy = false
+                progressLabel = ""
+                message = "Impor game gagal: ${error.message ?: error.javaClass.simpleName}"
             }
-        } catch (_: Exception) { }
+        }
+    }
+
+    private fun measureDocumentTree(document: DocumentFile): Long {
+        if (document.isFile) return document.length().coerceAtLeast(0L)
+        return document.listFiles().sumOf(::measureDocumentTree)
+    }
+
+    private fun copyDocumentTree(
+        source: DocumentFile,
+        destination: File,
+        onBytesCopied: (Long) -> Unit
+    ) {
+        if (source.isDirectory) {
+            destination.mkdirs()
+            source.listFiles().forEach { child ->
+                val safeName = safeFileName(child.name ?: "item")
+                copyDocumentTree(child, File(destination, safeName), onBytesCopied)
+            }
+        } else {
+            destination.parentFile?.mkdirs()
+            contentResolver.openInputStream(source.uri)?.use { input ->
+                FileOutputStream(destination).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        onBytesCopied(count.toLong())
+                    }
+                }
+            } ?: error("Tidak dapat membaca ${source.name ?: "file"}")
+        }
+    }
+
+    private fun safeFileName(name: String): String {
+        val clean = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+        return clean.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "item"
+    }
+
+    private fun registerExecutable(executable: File) {
+        val root = pendingGameRoot ?: return
+        pendingExecutables = emptyList()
+        pendingGameRoot = null
+        busy = true
+        message = "Mendaftarkan game ke Amphora..."
+        lifecycleScope.launch {
+            when (val result = sdk.library.add(executable, rootDir = root, title = root.name)) {
+                is AddResult.Added -> message = "Game '${result.game.title}' berhasil diimpor."
+                is AddResult.AlreadyAdded -> message = "Game '${result.game.title}' sudah ada di pustaka."
+                is AddResult.Rejected -> message = "Game tidak dapat didaftarkan: ${result.reason}"
+            }
+            busy = false
+        }
+    }
+
+    private fun playGame(game: Game) {
+        if (busy || runtimeState !is RuntimeState.Ready) {
+            message = "Pasang dan verifikasi runtime Amphora sebelum menjalankan game."
+            return
+        }
+        busy = true
+        message = "Menyiapkan sesi game..."
+        lifecycleScope.launch {
+            when (val result = sdk.sessions.launch(LaunchTarget.Play(game))) {
+                is LaunchResult.Started -> message = "Sesi '${game.title}' berhasil dimulai."
+                is LaunchResult.Busy -> message = "Masih ada sesi game yang berjalan."
+                LaunchResult.RuntimeNotReady -> message = "Runtime belum siap."
+                is LaunchResult.Failed -> message = "Game gagal dijalankan: ${result.message}"
+            }
+            busy = false
+        }
     }
 }
 
@@ -141,16 +321,46 @@ private fun LauncherZTheme(content: @Composable () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LauncherScreen(
-    games: List<GameEntry>,
-    runtimeStatus: String,
+    games: List<Game>,
+    runtimeReady: Boolean,
     progress: Float,
     progressLabel: String,
     busy: Boolean,
     message: String,
+    pendingExecutables: List<File>,
+    pendingRoot: File?,
     onAddGame: () -> Unit,
     onInstallRuntime: () -> Unit,
-    onPlay: (GameEntry) -> Unit
+    onChooseExecutable: (File) -> Unit,
+    onCancelExecutableChoice: () -> Unit,
+    onPlay: (Game) -> Unit
 ) {
+    if (pendingRoot != null && pendingExecutables.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = onCancelExecutableChoice,
+            title = { Text("Pilih executable game") },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(pendingExecutables, key = { it.absolutePath }) { executable ->
+                        TextButton(
+                            onClick = { onChooseExecutable(executable) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(executable.relativeTo(pendingRoot).path)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = onCancelExecutableChoice) { Text("Batal") }
+            }
+        )
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -158,7 +368,11 @@ private fun LauncherScreen(
                 title = {
                     Column {
                         Text("LauncherZ", style = MaterialTheme.typography.titleLarge)
-                        Text("PC game library", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "PC game library",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 },
                 actions = {
@@ -166,11 +380,17 @@ private fun LauncherScreen(
                         Icon(Icons.Default.Settings, contentDescription = "Pasang runtime")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAddGame, containerColor = MaterialTheme.colorScheme.primary, contentColor = Color(0xFF15171A)) {
+            FloatingActionButton(
+                onClick = { if (!busy) onAddGame() },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color(0xFF15171A)
+            ) {
                 Icon(Icons.Default.Add, contentDescription = "Tambah game")
             }
         }
@@ -183,52 +403,122 @@ private fun LauncherScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Pustaka game", style = MaterialTheme.typography.headlineSmall)
-                    Text("Game Windows yang kamu impor akan muncul di sini.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "Folder game akan disalin, lalu executable didaftarkan ke SDK Amphora.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                Icons.Default.Settings,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text("Runtime", style = MaterialTheme.typography.titleMedium)
-                                Text(runtimeStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    if (runtimeReady) "Amphora terpasang dan terverifikasi"
+                                    else "Runtime belum siap",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            TextButton(onClick = onInstallRuntime, enabled = !busy) { Text("Pilih file") }
+                            TextButton(onClick = onInstallRuntime, enabled = !busy) {
+                                Text("Pilih file")
+                            }
                         }
-                        if (busy) {
-                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                            Text("${progressLabel} • ${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        if (busy || progressLabel.isNotBlank()) {
+                            LinearProgressIndicator(
+                                progress = { progress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                "${progressLabel} • ${(progress * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
-                        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
             if (games.isEmpty()) {
                 item {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(Icons.Default.SportsEsports, contentDescription = null, modifier = Modifier.size(42.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(
+                        Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.SportsEsports,
+                                contentDescription = null,
+                                modifier = Modifier.size(42.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Text("Belum ada game", style = MaterialTheme.typography.titleMedium)
-                            Text("Tekan + untuk memilih folder game.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "Tekan + untuk memilih folder game.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             } else {
-                items(games, key = { it.folderUri }) { game ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(46.dp).background(Color(0xFF262A31), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                items(games, key = { it.id }) { game ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier.size(46.dp).background(
+                                    Color(0xFF262A31),
+                                    RoundedCornerShape(12.dp)
+                                ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Folder,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(game.name, style = MaterialTheme.typography.titleMedium)
-                                Text("Folder game terdaftar", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(game.title, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    game.exeName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            Button(onClick = { onPlay(game) }, enabled = false) { Text("Play") }
+                            Button(
+                                onClick = { onPlay(game) },
+                                enabled = runtimeReady && !busy
+                            ) {
+                                Text("Play")
+                            }
                         }
                     }
                 }

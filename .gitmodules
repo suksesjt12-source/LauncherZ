@@ -1,0 +1,3 @@
+[submodule "amphora-sdk"]
+	path = amphora-sdk
+	url = https://github.com/amphora-build/amphora.git

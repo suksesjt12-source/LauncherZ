@@ -12,5 +12,6 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
+includeBuild("amphora-sdk")
 rootProject.name = "LauncherZ"
 include(":app")
