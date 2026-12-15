@@ -31,6 +31,8 @@ import build.amphora.sdk.session.LaunchResult
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.settings.ResolvedSettings
 import build.amphora.sdk.settings.SettingType
+import build.amphora.sdk.settings.SettingGroup
+import build.amphora.sdk.settings.SettingLevel
 import build.amphora.sdk.settings.SettingsCatalog
 import java.io.File
 import java.io.FileOutputStream
@@ -349,88 +351,70 @@ private fun GameSettingsDialog(
     onDismiss: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var customResolution by remember(settings.gameId) {
-        mutableStateOf(settings.value(SettingsCatalog.RESOLUTION_CUSTOM))
-    }
+    val groups = SettingGroup.entries
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Pengaturan game · ${game.title}") },
         text = {
             LazyColumn(
-                modifier = Modifier.heightIn(max = 480.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.heightIn(max = 540.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                item { Text("Tampilan", style = MaterialTheme.typography.titleSmall) }
-                item {
-                    SettingChoiceRow(
-                        title = "Resolusi",
-                        value = settings.value(SettingsCatalog.RESOLUTION),
-                        options = (SettingsCatalog[SettingsCatalog.RESOLUTION]?.type as? SettingType.Choice)?.options.orEmpty(),
-                        context = context,
-                        onSelected = { onChange(SettingsCatalog.RESOLUTION, it) }
-                    )
-                }
-                if (settings.value(SettingsCatalog.RESOLUTION) == "custom") {
-                    item {
-                        OutlinedTextField(
-                            value = customResolution,
-                            onValueChange = { customResolution = it },
-                            label = { Text("Resolusi khusus (WxH)") },
-                            supportingText = { Text("Contoh: 960x544. Ikuti validasi SDK Amphora.") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                groups.forEach { group ->
+                    val specs = SettingsCatalog.all.filter {
+                        it.group == group &&
+                            it.scope.game &&
+                            it.level != SettingLevel.Developer
                     }
-                    item {
-                        TextButton(onClick = {
-                            onChange(SettingsCatalog.RESOLUTION_CUSTOM, customResolution.trim())
-                        }) { Text("Terapkan resolusi khusus") }
+                    if (specs.isNotEmpty()) {
+                        item(key = "group_${group.name}") {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(group.title, style = MaterialTheme.typography.titleMedium)
+                                Text(group.summary, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        specs.forEach { spec ->
+                            val visible = spec.visibleWhen?.let { (otherId, expected) ->
+                                settings.value(otherId) == expected
+                            } ?: true
+                            if (visible) {
+                                item(key = spec.id) {
+                                    when (val type = spec.type) {
+                                        is SettingType.Choice -> SettingChoiceRow(
+                                            title = spec.doc.title(context),
+                                            value = settings.value(spec.id),
+                                            options = type.options,
+                                            context = context,
+                                            onSelected = { onChange(spec.id, it) }
+                                        )
+                                        is SettingType.Toggle -> SettingToggleRow(
+                                            title = spec.doc.title(context),
+                                            summary = spec.doc.summary(context),
+                                            checked = settings.value(spec.id) == SettingType.Toggle.ON,
+                                            onChecked = {
+                                                onChange(spec.id, if (it) SettingType.Toggle.ON else SettingType.Toggle.OFF)
+                                            }
+                                        )
+                                        is SettingType.Text -> SettingTextRow(
+                                            title = spec.doc.title(context),
+                                            summary = spec.doc.summary(context),
+                                            value = settings.value(spec.id),
+                                            placeholder = type.placeholder,
+                                            multiline = type.multiline,
+                                            onApply = { onChange(spec.id, it) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 item {
-                    SettingChoiceRow(
-                        title = "Batas FPS",
-                        value = settings.value("display.frameRate"),
-                        options = (SettingsCatalog["display.frameRate"]?.type as? SettingType.Choice)?.options.orEmpty(),
-                        context = context,
-                        onSelected = { onChange("display.frameRate", it) }
-                    )
-                }
-                item {
-                    SettingChoiceRow(
-                        title = "Scaling layar",
-                        value = settings.value(SettingsCatalog.SCALE),
-                        options = (SettingsCatalog[SettingsCatalog.SCALE]?.type as? SettingType.Choice)?.options.orEmpty(),
-                        context = context,
-                        onSelected = { onChange(SettingsCatalog.SCALE, it) }
-                    )
-                }
-                item {
-                    SettingChoiceRow(
-                        title = "HUD performa",
-                        value = settings.value(SettingsCatalog.HUD),
-                        options = (SettingsCatalog[SettingsCatalog.HUD]?.type as? SettingType.Choice)?.options.orEmpty(),
-                        context = context,
-                        onSelected = { onChange(SettingsCatalog.HUD, it) }
-                    )
-                }
-                item { Text("Kontrol", style = MaterialTheme.typography.titleSmall) }
-                item {
-                    SettingChoiceRow(
-                        title = "Mode sentuh",
-                        value = settings.value(SettingsCatalog.TOUCH_MODE),
-                        options = (SettingsCatalog[SettingsCatalog.TOUCH_MODE]?.type as? SettingType.Choice)?.options.orEmpty(),
-                        context = context,
-                        onSelected = { onChange(SettingsCatalog.TOUCH_MODE, it) }
-                    )
-                }
-                item {
-                    SettingChoiceRow(
-                        title = "Gamepad",
-                        value = settings.value(SettingsCatalog.GAMEPAD_MODE),
-                        options = (SettingsCatalog[SettingsCatalog.GAMEPAD_MODE]?.type as? SettingType.Choice)?.options.orEmpty(),
-                        context = context,
-                        onSelected = { onChange(SettingsCatalog.GAMEPAD_MODE, it) }
+                    Text(
+                        "Opsi yang memerlukan komponen runtime tertentu hanya berfungsi jika komponen tersebut tersedia.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -457,9 +441,17 @@ private fun SettingChoiceRow(
                 Icon(Icons.Default.Settings, contentDescription = null)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                options.filter { it.available }.forEach { option ->
+                options.forEach { option ->
                     DropdownMenuItem(
-                        text = { Text(option.label(context)) },
+                        enabled = option.available,
+                        text = {
+                            Column {
+                                Text(option.label(context))
+                                option.detail(context)?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        },
                         onClick = {
                             expanded = false
                             onSelected(option.key)
@@ -467,6 +459,54 @@ private fun SettingChoiceRow(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    onChecked: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.labelLarge)
+            Text(summary, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChecked)
+    }
+}
+
+@Composable
+private fun SettingTextRow(
+    title: String,
+    summary: String,
+    value: String,
+    placeholder: String,
+    multiline: Boolean,
+    onApply: (String) -> Unit
+) {
+    var edited by remember(title, value) { mutableStateOf(value) }
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge)
+        Text(summary, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(
+            value = edited,
+            onValueChange = { edited = it },
+            placeholder = { Text(placeholder) },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = if (multiline) 3 else 1,
+            maxLines = if (multiline) 5 else 1
+        )
+        TextButton(onClick = { onApply(edited) }, enabled = edited != value) {
+            Text("Terapkan")
         }
     }
 }
@@ -592,53 +632,47 @@ private fun LauncherScreen(
                     )
                 }
             }
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+            if (!runtimeReady) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        shape = RoundedCornerShape(18.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.Settings,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("Runtime", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    if (runtimeReady) "Amphora terpasang dan terverifikasi"
-                                    else "Runtime belum siap",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (!runtimeReady) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Settings, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Runtime", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        if (busy) "Runtime sedang dipasang atau diverifikasi"
+                                        else "Runtime belum siap",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 TextButton(onClick = onInstallRuntime, enabled = !busy) {
                                     Text("Pasang")
                                 }
                             }
+                            if (busy || progressLabel.isNotBlank()) {
+                                LinearProgressIndicator(
+                                    progress = { progress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    "${progressLabel} • ${(progress * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(message, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (busy || progressLabel.isNotBlank()) {
-                            LinearProgressIndicator(
-                                progress = { progress.coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text(
-                                "${progressLabel} • ${(progress * 100).toInt()}%",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Text(
-                            message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }
