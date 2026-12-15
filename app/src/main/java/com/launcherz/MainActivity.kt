@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private val games = mutableStateListOf<GameEntry>()
     private var runtimeStatus by mutableStateOf("Runtime belum dipasang")
     private var progress by mutableFloatStateOf(0f)
+    private var progressLabel by mutableStateOf("")
     private var busy by mutableStateOf(false)
     private var message by mutableStateOf("Pilih folder game PC untuk menambahkannya ke pustaka.")
 
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
                     games = games,
                     runtimeStatus = runtimeStatus,
                     progress = progress,
+                    progressLabel = progressLabel,
                     busy = busy,
                     message = message,
                     onAddGame = { gameFolderPicker.launch(null) },
@@ -81,13 +83,19 @@ class MainActivity : ComponentActivity() {
         if (busy) return
         busy = true
         progress = 0f
+        progressLabel = "Menyiapkan instalasi..."
         message = "Memeriksa paket runtime..."
         lifecycleScope.launch {
             try {
-                val result = RuntimeInstaller(this@MainActivity).install(uri) { value ->
-                    runOnUiThread { progress = value }
+                val result = RuntimeInstaller(this@MainActivity).install(uri) { value, phase ->
+                    runOnUiThread {
+                        progress = value
+                        progressLabel = phase
+                    }
                 }
                 getPreferences(MODE_PRIVATE).edit().putString("runtime_dir", result.absolutePath).apply()
+                progress = 1f
+                progressLabel = "Selesai • 100%"
                 runtimeStatus = "Runtime Amphora terpasang"
                 message = "Runtime berhasil diekstrak dan disimpan."
             } catch (error: Exception) {
@@ -136,6 +144,7 @@ private fun LauncherScreen(
     games: List<GameEntry>,
     runtimeStatus: String,
     progress: Float,
+    progressLabel: String,
     busy: Boolean,
     message: String,
     onAddGame: () -> Unit,
@@ -189,7 +198,10 @@ private fun LauncherScreen(
                             }
                             TextButton(onClick = onInstallRuntime, enabled = !busy) { Text("Pilih file") }
                         }
-                        if (busy) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        if (busy) {
+                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                            Text("${progressLabel} • ${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
                         Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
