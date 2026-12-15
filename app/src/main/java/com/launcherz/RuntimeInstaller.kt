@@ -1,7 +1,9 @@
 package com.launcherz
 
 import android.content.Context
+import android.database.Cursor
 import android.net.Uri
+import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -12,16 +14,31 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 
 /**
- * Imports Amphora's official .tar.xz runtime archive into app-private storage.
+ * Imports Amphora's .tar.xz runtime archive into app-private storage.
  * Extraction is package management only; it does not load or execute native code.
  */
 class RuntimeInstaller(private val context: Context) {
-    suspend fun install(uri: Uri, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
+    suspend fun install(uri: Uri, onProgress: (Float, String) -> Unit): File = withContext(Dispatchers.IO) {
         val staging = File(context.cacheDir, "amphora-runtime.tar.xz")
+        val expectedSize = querySize(uri)
+        onProgress(0f, "Menyalin paket runtime")
         context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(staging).use { output -> input.copyTo(output) }
+            FileOutputStream(staging).use { output ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var copied = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    copied += count
+                    if (expectedSize > 0L) {
+                        onProgress((copied.toFloat() / expectedSize * 0.10f).coerceIn(0f, 0.10f), "Menyalin paket runtime")
+                    }
+                }
+            }
         } ?: error("Tidak dapat membaca file yang dipilih")
         require(staging.length() > 0L) { "File kosong" }
+        onProgress(0.10f, "Memeriksa isi arsip")
 
         val destination = File(context.filesDir, "runtimes/amphora")
         val temporary = File(context.filesDir, "runtimes/amphora.tmp")
@@ -29,16 +46,18 @@ class RuntimeInstaller(private val context: Context) {
         temporary.mkdirs()
 
         try {
-            // First pass: calculate the unpacked byte total for a meaningful percentage.
             var totalBytes = 0L
             openTar(staging).use { tar ->
                 while (true) {
                     val entry = tar.nextTarEntry ?: break
-                    require(tar.canReadEntryData(entry) && (entry.isDirectory || entry.isFile)) { "Jenis entri arsip tidak didukung: " + entry.name }
+                    require(tar.canReadEntryData(entry) && (entry.isDirectory || entry.isFile)) {
+                        "Jenis entri arsip tidak didukung: " + entry.name
+                    }
                     if (!entry.isDirectory) totalBytes += entry.size.coerceAtLeast(0L)
                 }
             }
             require(totalBytes > 0L) { "Arsip tidak berisi file runtime" }
+            onProgress(0.12f, "Mengekstrak runtime")
 
             var extractedBytes = 0L
             var fileCount = 0
@@ -61,7 +80,8 @@ class RuntimeInstaller(private val context: Context) {
                                 if (count < 0) break
                                 target.write(buffer, 0, count)
                                 extractedBytes += count
-                                onProgress((extractedBytes.toFloat() / totalBytes).coerceIn(0f, 1f))
+                                val value = 0.12f + (extractedBytes.toFloat() / totalBytes * 0.87f)
+                                onProgress(value.coerceIn(0.12f, 0.99f), "Mengekstrak runtime")
                             }
                         }
                         fileCount++
@@ -72,14 +92,28 @@ class RuntimeInstaller(private val context: Context) {
             require(File(temporary, "amphora-runtime.json").isFile) {
                 "Manifest amphora-runtime.json tidak ditemukan; file ini bukan paket runtime Amphora yang dikenali"
             }
+            onProgress(0.99f, "Menyimpan runtime")
             destination.deleteRecursively()
             check(temporary.renameTo(destination)) { "Tidak dapat menyimpan runtime ke penyimpanan aplikasi" }
+            onProgress(1f, "Selesai")
             destination
         } catch (error: Exception) {
             temporary.deleteRecursively()
             throw error
         } finally {
             staging.delete()
+        }
+    }
+
+    private fun querySize(uri: Uri): Long {
+        var cursor: Cursor? = null
+        return try {
+            cursor = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+            if (cursor != null && cursor.moveToFirst()) cursor.getLong(0).coerceAtLeast(0L) else -1L
+        } catch (_: Exception) {
+            -1L
+        } finally {
+            cursor?.close()
         }
     }
 
