@@ -34,7 +34,7 @@ class RuntimeInstaller(private val context: Context) {
             openTar(staging).use { tar ->
                 while (true) {
                     val entry = tar.nextTarEntry ?: break
-                    require(tar.canReadEntryData(entry)) { "Entri arsip tidak dapat dibaca: " + entry.name }
+                    require(tar.canReadEntryData(entry) && (entry.isDirectory || entry.isFile)) { "Jenis entri arsip tidak didukung: " + entry.name }
                     if (!entry.isDirectory) totalBytes += entry.size.coerceAtLeast(0L)
                 }
             }
