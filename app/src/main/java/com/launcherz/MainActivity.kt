@@ -29,10 +29,14 @@ import build.amphora.sdk.library.AddResult
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchResult
 import build.amphora.sdk.session.LaunchTarget
+import build.amphora.sdk.settings.ResolvedSettings
+import build.amphora.sdk.settings.SettingType
+import build.amphora.sdk.settings.SettingsCatalog
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -46,6 +50,8 @@ class MainActivity : ComponentActivity() {
     private var message by mutableStateOf("Pilih folder game PC untuk mengimpornya.")
     private var pendingExecutables by mutableStateOf<List<File>>(emptyList())
     private var pendingGameRoot by mutableStateOf<File?>(null)
+    private var settingsGame by mutableStateOf<Game?>(null)
+    private var gameSettings by mutableStateOf<ResolvedSettings?>(null)
 
     private val gameFolderPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -111,7 +117,15 @@ class MainActivity : ComponentActivity() {
                         pendingExecutables = emptyList()
                         pendingGameRoot = null
                     },
-                    onPlay = ::playGame
+                    onPlay = ::playGame,
+                    settingsGame = settingsGame,
+                    gameSettings = gameSettings,
+                    onOpenSettings = ::openGameSettings,
+                    onChangeSetting = ::changeGameSetting,
+                    onCloseSettings = {
+                        settingsGame = null
+                        gameSettings = null
+                    }
                 )
             }
         }
@@ -287,6 +301,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openGameSettings(game: Game) {
+        settingsGame = game
+        gameSettings = null
+        lifecycleScope.launch {
+            gameSettings = sdk.settings.game(game).first()
+        }
+    }
+
+    private fun changeGameSetting(id: String, value: String) {
+        val game = settingsGame ?: return
+        lifecycleScope.launch {
+            val error = sdk.settings.setGame(game, id, value)
+            if (error != null) {
+                message = error
+            } else {
+                gameSettings = sdk.settings.game(game).first()
+            }
+        }
+    }
+
     private fun playGame(game: Game) {
         if (busy || runtimeState !is RuntimeState.Ready) {
             message = "Pasang dan verifikasi runtime Amphora sebelum menjalankan game."
@@ -302,6 +336,137 @@ class MainActivity : ComponentActivity() {
                 is LaunchResult.Failed -> message = "Game gagal dijalankan: ${result.message}"
             }
             busy = false
+        }
+    }
+}
+
+
+@Composable
+private fun GameSettingsDialog(
+    game: Game,
+    settings: ResolvedSettings,
+    onChange: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var customResolution by remember(settings.gameId) {
+        mutableStateOf(settings.value(SettingsCatalog.RESOLUTION_CUSTOM))
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pengaturan game · ${game.title}") },
+        text = {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 480.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item { Text("Tampilan", style = MaterialTheme.typography.titleSmall) }
+                item {
+                    SettingChoiceRow(
+                        title = "Resolusi",
+                        value = settings.value(SettingsCatalog.RESOLUTION),
+                        options = (SettingsCatalog[SettingsCatalog.RESOLUTION]?.type as? SettingType.Choice)?.options.orEmpty(),
+                        context = context,
+                        onSelected = { onChange(SettingsCatalog.RESOLUTION, it) }
+                    )
+                }
+                if (settings.value(SettingsCatalog.RESOLUTION) == "custom") {
+                    item {
+                        OutlinedTextField(
+                            value = customResolution,
+                            onValueChange = { customResolution = it },
+                            label = { Text("Resolusi khusus (WxH)") },
+                            supportingText = { Text("Contoh: 960x544. Ikuti validasi SDK Amphora.") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    item {
+                        TextButton(onClick = {
+                            onChange(SettingsCatalog.RESOLUTION_CUSTOM, customResolution.trim())
+                        }) { Text("Terapkan resolusi khusus") }
+                    }
+                }
+                item {
+                    SettingChoiceRow(
+                        title = "Batas FPS",
+                        value = settings.value("display.frameRate"),
+                        options = (SettingsCatalog["display.frameRate"]?.type as? SettingType.Choice)?.options.orEmpty(),
+                        context = context,
+                        onSelected = { onChange("display.frameRate", it) }
+                    )
+                }
+                item {
+                    SettingChoiceRow(
+                        title = "Scaling layar",
+                        value = settings.value(SettingsCatalog.SCALE),
+                        options = (SettingsCatalog[SettingsCatalog.SCALE]?.type as? SettingType.Choice)?.options.orEmpty(),
+                        context = context,
+                        onSelected = { onChange(SettingsCatalog.SCALE, it) }
+                    )
+                }
+                item {
+                    SettingChoiceRow(
+                        title = "HUD performa",
+                        value = settings.value(SettingsCatalog.HUD),
+                        options = (SettingsCatalog[SettingsCatalog.HUD]?.type as? SettingType.Choice)?.options.orEmpty(),
+                        context = context,
+                        onSelected = { onChange(SettingsCatalog.HUD, it) }
+                    )
+                }
+                item { Text("Kontrol", style = MaterialTheme.typography.titleSmall) }
+                item {
+                    SettingChoiceRow(
+                        title = "Mode sentuh",
+                        value = settings.value(SettingsCatalog.TOUCH_MODE),
+                        options = (SettingsCatalog[SettingsCatalog.TOUCH_MODE]?.type as? SettingType.Choice)?.options.orEmpty(),
+                        context = context,
+                        onSelected = { onChange(SettingsCatalog.TOUCH_MODE, it) }
+                    )
+                }
+                item {
+                    SettingChoiceRow(
+                        title = "Gamepad",
+                        value = settings.value(SettingsCatalog.GAMEPAD_MODE),
+                        options = (SettingsCatalog[SettingsCatalog.GAMEPAD_MODE]?.type as? SettingType.Choice)?.options.orEmpty(),
+                        context = context,
+                        onSelected = { onChange(SettingsCatalog.GAMEPAD_MODE, it) }
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Selesai") } }
+    )
+}
+
+@Composable
+private fun SettingChoiceRow(
+    title: String,
+    value: String,
+    options: List<build.amphora.sdk.settings.ChoiceOption>,
+    context: android.content.Context,
+    onSelected: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selected = options.firstOrNull { it.key == value }?.label(context) ?: value
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge)
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(selected, modifier = Modifier.weight(1f))
+                Icon(Icons.Default.Settings, contentDescription = null)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.filter { it.available }.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option.label(context)) },
+                        onClick = {
+                            expanded = false
+                            onSelected(option.key)
+                        }
+                    )
+                }
+            }
         }
     }
 }
@@ -333,8 +498,31 @@ private fun LauncherScreen(
     onInstallRuntime: () -> Unit,
     onChooseExecutable: (File) -> Unit,
     onCancelExecutableChoice: () -> Unit,
-    onPlay: (Game) -> Unit
+    onPlay: (Game) -> Unit,
+    settingsGame: Game?,
+    gameSettings: ResolvedSettings?,
+    onOpenSettings: (Game) -> Unit,
+    onChangeSetting: (String, String) -> Unit,
+    onCloseSettings: () -> Unit
 ) {
+    if (settingsGame != null) {
+        if (gameSettings == null) {
+            AlertDialog(
+                onDismissRequest = onCloseSettings,
+                title = { Text("Pengaturan ${settingsGame.title}") },
+                text = { CircularProgressIndicator() },
+                confirmButton = { TextButton(onClick = onCloseSettings) { Text("Tutup") } }
+            )
+        } else {
+            GameSettingsDialog(
+                game = settingsGame,
+                settings = gameSettings,
+                onChange = onChangeSetting,
+                onDismiss = onCloseSettings
+            )
+        }
+    }
+
     if (pendingRoot != null && pendingExecutables.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = onCancelExecutableChoice,
@@ -373,11 +561,6 @@ private fun LauncherScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onInstallRuntime, enabled = !busy) {
-                        Icon(Icons.Default.Settings, contentDescription = "Pasang runtime")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -434,8 +617,10 @@ private fun LauncherScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            TextButton(onClick = onInstallRuntime, enabled = !busy) {
-                                Text("Pilih file")
+                            if (!runtimeReady) {
+                                TextButton(onClick = onInstallRuntime, enabled = !busy) {
+                                    Text("Pasang")
+                                }
                             }
                         }
                         if (busy || progressLabel.isNotBlank()) {
@@ -512,6 +697,9 @@ private fun LauncherScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                            IconButton(onClick = { onOpenSettings(game) }, enabled = !busy) {
+                                Icon(Icons.Default.Settings, contentDescription = "Pengaturan ${game.title}")
                             }
                             Button(
                                 onClick = { onPlay(game) },
