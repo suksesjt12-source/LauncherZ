@@ -11,9 +11,9 @@ LauncherZ is an Android-first Windows PC game library and Amphora runtime manage
 
 ## Amphora integration
 - SDK source: `https://github.com/suksesjt12-source/amphora`
-- Pinned SDK submodule commit: `45a14cc340a65a43ae15f475f8d98a18c28f390a`
+- Pinned SDK submodule commit: `2c3d465844044ba671f3782cbaba53a5f4833a90`
 - Runtime build source: `https://github.com/suksesjt12-source/amphora-engine`
-- The SDK recipe pins the custom runtime release and its SHA-256. The runtime is installed separately from the launcher APK.
+- The SDK recipe pins runtime `amphora-wine-11.0-a780ff928603-fex-727948a-gfx-24dda55a` (SHA-256 `40943e3eecd918b0e7e713f0fc6ec24330a0fe289e5f2780e4eaa96460d6b852`). The archive includes `/lib/libvulkan_wrapper.so` for non-Turnip Vulkan devices; it is installed separately from the launcher APK.
 - The Play action delegates session preparation and launch to `sdk.sessions.launch()`.
 
 ## Validation status
