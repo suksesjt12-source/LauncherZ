@@ -292,6 +292,8 @@ class MainActivity : ComponentActivity() {
         pendingExecutables = emptyList()
         pendingGameRoot = null
         busy = true
+        progress = 0f
+        progressLabel = "Mendaftarkan game ke Amphora"
         message = "Mendaftarkan game ke Amphora..."
         lifecycleScope.launch {
             when (val result = sdk.library.add(executable, rootDir = root, title = root.name)) {
@@ -300,6 +302,8 @@ class MainActivity : ComponentActivity() {
                 is AddResult.Rejected -> message = "Game tidak dapat didaftarkan: ${result.reason}"
             }
             busy = false
+            progress = 1f
+            progressLabel = "Pendaftaran selesai • 100%"
         }
     }
 
@@ -672,6 +676,30 @@ private fun LauncherScreen(
                             }
                             Text(message, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            if (runtimeReady && (
+                    busy ||
+                    progressLabel.startsWith("Menghitung") ||
+                    progressLabel.startsWith("Menyalin") ||
+                    progressLabel.startsWith("Impor") ||
+                    progressLabel.startsWith("Mendaftarkan") ||
+                    progressLabel.startsWith("Pendaftaran")
+                )
+            ) {
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Impor game", style = MaterialTheme.typography.titleMedium)
+                            if (busy && progressLabel.startsWith("Mendaftarkan")) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            } else {
+                                LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                            }
+                            Text("${progressLabel} • ${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
