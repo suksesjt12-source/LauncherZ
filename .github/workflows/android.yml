@@ -35,7 +35,8 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platforms;android-37" "platform-tools"
+          "$SDKMANAGER" --list --channel=3 | grep -E "platforms;android-37|build-tools;36" || true
+          "$SDKMANAGER" --channel=3 "platforms;android-37" "platform-tools"
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Publish APK to GitHub Release
