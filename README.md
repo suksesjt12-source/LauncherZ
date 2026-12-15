@@ -5,8 +5,8 @@ LauncherZ is an Android-first, minimal Windows PC game library and runtime manag
 ## Current scope
 - Import a game directory using Android's Storage Access Framework (SAF).
 - Register and list imported games.
-- Manually select an Amphora runtime archive.
-- Validate ZIP integrity and extract the runtime with progress reporting.
+- Manually select an Amphora `.tar.xz` runtime archive.
+- Validate the official Amphora `.tar.xz` archive and extract it with byte-based progress reporting.
 - Keep runtime execution behind an explicit integration boundary. The app does not pretend a game has launched when the Amphora Android runtime adapter is not yet integrated.
 
 ## Build
