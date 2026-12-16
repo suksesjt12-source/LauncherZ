@@ -29,11 +29,12 @@ android {
 
     buildTypes {
         getByName("release") {
-            // R8 removes unreachable bytecode and optimizes the remaining code.
             isMinifyEnabled = true
-            // Remove resources that are no longer referenced after code shrinking.
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Temporary test signing so CI produces an installable APK.
+            // Replace with a private upload keystore before production distribution.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 }
