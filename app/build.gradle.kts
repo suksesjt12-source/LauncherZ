@@ -3,7 +3,20 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val launcherZKeystorePath = System.getenv("LAUNCHERZ_KEYSTORE_PATH")
+
 android {
+    signingConfigs {
+        if (!launcherZKeystorePath.isNullOrBlank()) {
+            create("production") {
+                storeFile = file(launcherZKeystorePath)
+                storePassword = System.getenv("LAUNCHERZ_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("LAUNCHERZ_KEY_ALIAS")
+                keyPassword = System.getenv("LAUNCHERZ_KEY_PASSWORD")
+            }
+        }
+    }
+
     namespace = "com.launcherz"
     compileSdk = 37
 
@@ -12,8 +25,9 @@ android {
         minSdk = 31
         targetSdk = 36
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 2
-        versionName = "0.2.0"
+        // GitHub Actions run numbers provide monotonically increasing update versions.
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 2
+        versionName = "0.2." + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
     }
 
     buildFeatures { compose = true }
@@ -32,9 +46,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // Temporary test signing so CI produces an installable APK.
-            // Replace with a private upload keystore before production distribution.
-            signingConfig = signingConfigs.getByName("debug")
+            // Use one stable private key for production updates; debug is test-only fallback.
+            signingConfig = if (!launcherZKeystorePath.isNullOrBlank()) signingConfigs.getByName("production") else signingConfigs.getByName("debug")
         }
     }
 }
@@ -42,6 +55,7 @@ android {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.06.01"))
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")

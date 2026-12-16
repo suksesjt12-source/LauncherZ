@@ -1,5 +1,6 @@
 package com.launcherz
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -49,12 +50,13 @@ class MainActivity : ComponentActivity() {
     private var progress by mutableFloatStateOf(0f)
     private var progressLabel by mutableStateOf("")
     private var busy by mutableStateOf(false)
+    private var runtimeArchiveReady by mutableStateOf(false)
+    private var availableUpdate by mutableStateOf<LauncherUpdateInfo?>(null)
     private var message by mutableStateOf("Pilih folder game PC untuk mengimpornya.")
     private var pendingExecutables by mutableStateOf<List<File>>(emptyList())
     private var pendingGameRoot by mutableStateOf<File?>(null)
     private var settingsGame by mutableStateOf<Game?>(null)
     private var gameSettings by mutableStateOf<ResolvedSettings?>(null)
-    private var runtimeUpdateApplying = false
 
     private val gameFolderPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -64,55 +66,101 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         lifecycleScope.launch {
-            sdk.library.games.collect { value -> games = value.orEmpty().filterNot { it.hidden } }
+            availableUpdate = runCatching { LauncherUpdateManager.check(this@MainActivity) }.getOrNull()
         }
+
+        // Stage the APK-bundled archive before creating AmphoraSdk: RuntimeManager
+        // checks its app-specific external-files sideload directory during startup.
+        busy = true
+        progressLabel = "Menyiapkan runtime bawaan"
         lifecycleScope.launch {
-            sdk.runtime.availableUpdate.collect { update ->
-                if (update != null) applyRuntimeUpdateIfReady()
-            }
-        }
-        lifecycleScope.launch {
-            sdk.runtime.state.collect { state ->
-                runtimeState = state
-                when (state) {
-                    RuntimeState.Checking -> {
-                        if (!busy) runtimeStatusMessage("Memeriksa runtime...")
-                    }
-                    is RuntimeState.Missing -> {
-                        if (!busy) {
-                            runtimeStatusMessage("Runtime belum dipasang. Mengunduh paket resmi Amphora...")
-                            sdk.runtime.install()
+            try {
+                withContext(Dispatchers.IO) {
+                    val recipeText = assets.open("amphora/recipe.json").bufferedReader().use { it.readText() }
+                    val runtime = org.json.JSONObject(recipeText).getJSONObject("runtime")
+                    val archiveName = runtime.getString("name") + ".tar.xz"
+                    val expectedSize = runtime.getLong("size")
+                    val sideloadDir = getExternalFilesDir(null)
+                        ?: error("Penyimpanan aplikasi eksternal tidak tersedia")
+                    val archive = File(sideloadDir, archiveName)
+                    if (!archive.isFile || archive.length() != expectedSize) {
+                        archive.delete()
+                        assets.open("amphora/$archiveName").use { input ->
+                            FileOutputStream(archive).use { output -> input.copyTo(output) }
                         }
                     }
-                    is RuntimeState.Working -> {
-                        busy = true
-                        progress = state.fraction.coerceIn(0f, 1f)
-                        progressLabel = when (state.phase) {
-                            build.amphora.sdk.engine.InstallPhase.Downloading -> "Mengunduh runtime Amphora"
-                            build.amphora.sdk.engine.InstallPhase.Verifying -> "Memverifikasi SHA-256"
-                            build.amphora.sdk.engine.InstallPhase.Extracting -> "Mengekstrak runtime"
-                            build.amphora.sdk.engine.InstallPhase.Finalizing -> "Menyelesaikan instalasi"
+                    check(archive.length() == expectedSize) { "Arsip runtime bawaan tidak lengkap" }
+                }
+                runtimeArchiveReady = true
+                busy = false
+
+                lifecycleScope.launch {
+                    sdk.library.games.collect { value -> games = value.orEmpty().filterNot { it.hidden } }
+                }
+                lifecycleScope.launch {
+                    sdk.runtime.state.collect { state ->
+                        runtimeState = state
+                        when (state) {
+                            RuntimeState.Checking -> {
+                                if (!busy) runtimeStatusMessage("Memeriksa runtime bawaan...")
+                            }
+                            is RuntimeState.Missing -> {
+                                if (!busy) {
+                                    runtimeStatusMessage("Memasang runtime dari APK LauncherZ...")
+                                    sdk.runtime.install()
+                                }
+                            }
+                            is RuntimeState.Working -> {
+                                busy = true
+                                progress = state.fraction.coerceIn(0f, 1f)
+                                progressLabel = when (state.phase) {
+                                    build.amphora.sdk.engine.InstallPhase.Downloading -> "Menyiapkan runtime"
+                                    build.amphora.sdk.engine.InstallPhase.Verifying -> "Memverifikasi SHA-256"
+                                    build.amphora.sdk.engine.InstallPhase.Extracting -> "Mengekstrak runtime"
+                                    build.amphora.sdk.engine.InstallPhase.Finalizing -> "Menyelesaikan instalasi"
+                                }
+                                message = "Runtime terintegrasi dengan LauncherZ. Jangan tutup aplikasi selama proses berlangsung."
+                            }
+                            is RuntimeState.Ready -> {
+                                busy = false
+                                progress = 1f
+                                progressLabel = "Runtime siap • 100%"
+                                message = "Runtime bawaan LauncherZ terverifikasi dan siap digunakan."
+                            }
+                            is RuntimeState.Failed -> {
+                                busy = false
+                                progressLabel = ""
+                                message = "Pemasangan runtime gagal: ${state.error.message}"
+                            }
                         }
-                        message = "Runtime dikelola langsung oleh LauncherZ. Jangan tutup aplikasi selama proses berlangsung."
-                    }
-                    is RuntimeState.Ready -> {
-                        busy = false
-                        progress = 1f
-                        progressLabel = "Runtime siap • 100%"
-                        message = "Runtime Amphora terverifikasi dan siap digunakan."
-                        applyRuntimeUpdateIfReady()
-                    }
-                    is RuntimeState.Failed -> {
-                        busy = false
-                        progressLabel = ""
-                        message = "Pemasangan runtime gagal: ${state.error.message}"
                     }
                 }
+            } catch (error: Exception) {
+                busy = false
+                progressLabel = ""
+                message = "Runtime bawaan tidak dapat disiapkan: ${error.message}"
             }
         }
 
         setContent {
             LauncherZTheme {
+                availableUpdate?.let { update ->
+                    AlertDialog(
+                        onDismissRequest = { availableUpdate = null },
+                        title = { Text("Pembaruan LauncherZ tersedia") },
+                        text = {
+                            Text("Versi ${update.tag} tersedia. Unduh APK dari GitHub Releases terlebih dahulu. Setelah selesai, hapus LauncherZ lama lalu pasang APK baru. Penghapusan aplikasi dapat menghapus data internal LauncherZ; file game di penyimpanan bersama tetap aman.")
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { openReleasePage(update) }) {
+                                Text("Buka GitHub Releases")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { availableUpdate = null }) { Text("Nanti") }
+                        }
+                    )
+                }
                 LauncherScreen(
                     games = games,
                     runtimeReady = runtimeState is RuntimeState.Ready,
@@ -123,7 +171,7 @@ class MainActivity : ComponentActivity() {
                     pendingExecutables = pendingExecutables,
                     pendingRoot = pendingGameRoot,
                     onAddGame = { if (!busy) gameFolderPicker.launch(null) },
-                    onInstallRuntime = { if (!busy) sdk.runtime.install() },
+                    onInstallRuntime = { if (!busy && runtimeArchiveReady) sdk.runtime.install() },
                     onChooseExecutable = ::registerExecutable,
                     onCancelExecutableChoice = {
                         pendingExecutables = emptyList()
@@ -143,27 +191,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun runtimeStatusMessage(value: String) {
-        message = value
+    private fun openReleasePage(update: LauncherUpdateInfo) {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+        }.onFailure { error ->
+            message = "Halaman GitHub Releases tidak dapat dibuka: ${error.message ?: error.javaClass.simpleName}"
+        }
+        availableUpdate = null
     }
 
-    private fun applyRuntimeUpdateIfReady() {
-        if (runtimeUpdateApplying || runtimeState !is RuntimeState.Ready ||
-            sdk.runtime.availableUpdate.value == null
-        ) return
-
-        runtimeUpdateApplying = true
-        busy = true
-        message = "Pembaruan runtime Amphora tersedia. Mengunduh dan memasangnya..."
-        lifecycleScope.launch {
-            val result = runCatching { sdk.runtime.applyUpdate() }
-            busy = false
-            progress = if (runtimeState is RuntimeState.Ready) 1f else progress
-            message = result.fold(
-                onSuccess = { "Pembaruan runtime: $it" },
-                onFailure = { "Pembaruan runtime gagal: ${it.message ?: it.javaClass.simpleName}" }
-            )
-        }
+    private fun runtimeStatusMessage(value: String) {
+        message = value
     }
 
     private fun importGameFolder(uri: Uri) {
