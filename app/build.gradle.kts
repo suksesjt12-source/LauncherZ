@@ -26,6 +26,16 @@ android {
             jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
         }
     }
+
+    buildTypes {
+        getByName("release") {
+            // R8 removes unreachable bytecode and optimizes the remaining code.
+            isMinifyEnabled = true
+            // Remove resources that are no longer referenced after code shrinking.
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
 }
 
 dependencies {

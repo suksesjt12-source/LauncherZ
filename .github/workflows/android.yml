@@ -40,22 +40,31 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --channel=3 "platforms;android-37.2" "platform-tools"
 
-      # Amphora is consumed as an internal implementation dependency by LauncherZ.
-      # Validate its source and tests in the same pipeline as the app that ships it.
+      # Amphora remains an internal implementation dependency of LauncherZ.
       - name: Validate embedded Amphora engine module
         run: |
           test -f amphora-sdk/sdk/build.gradle.kts
           gradle --console=plain -p amphora-sdk spotlessCheck :sdk:lintDebug :sdk:testDebugUnitTest
 
-      - name: Build LauncherZ debug APK
-        run: gradle --parallel --build-cache --configuration-cache :app:assembleDebug
+      - name: Build optimized ARM64 release APK
+        run: gradle --parallel --build-cache --configuration-cache :app:assembleRelease
 
-      - name: Publish APK to GitHub Release
+      - name: Report APK size and contents
+        run: |
+          APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -s "$APK"
+          echo "## LauncherZ release APK" >> "$GITHUB_STEP_SUMMARY"
+          du -h "$APK" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Largest APK entries:" >> "$GITHUB_STEP_SUMMARY"
+          unzip -l "$APK" | sort -nr | head -n 16 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish optimized APK to GitHub Release
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           test -s "$APK"
-          TAG="launcherz-build-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --title "LauncherZ build ${GITHUB_RUN_NUMBER}" --notes "Automated debug APK build from commit ${GITHUB_SHA}; includes validated Amphora runtime integration." --prerelease
+          TAG="launcherz-release-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --title "LauncherZ optimized release ${GITHUB_RUN_NUMBER}" --notes "R8 code shrinking and resource shrinking enabled. ARM64-only release APK. Built from commit ${GITHUB_SHA}." --prerelease
