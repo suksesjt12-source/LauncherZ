@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
             LauncherZTheme {
                 availableUpdate?.let { update ->
                     AlertDialog(
-                        onDismissRequest = { if (!updateBusy) availableUpdate = null },
+                        onDismissRequest = { availableUpdate = null },
                         title = { Text("Pembaruan LauncherZ tersedia") },
                         text = {
                             Text("Versi ${update.tag} tersedia. Unduh APK dari GitHub Releases terlebih dahulu. Setelah selesai, hapus LauncherZ lama lalu pasang APK baru. Penghapusan aplikasi dapat menghapus data internal LauncherZ; file game di penyimpanan bersama tetap aman.")
@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         dismissButton = {
-                            TextButton(enabled = !updateBusy, onClick = { availableUpdate = null }) { Text("Nanti") }
+                            TextButton(onClick = { availableUpdate = null }) { Text("Nanti") }
                         }
                     )
                 }
