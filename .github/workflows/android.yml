@@ -140,10 +140,12 @@ jobs:
           set -euo pipefail
           APK="app/build/outputs/apk/release/app-release.apk"
           TAG="launcherz-pr-${{ github.event.number }}"
+          NOTES="Test APK containing the pinned Amphora runtime. Built from PR commit $GITHUB_SHA. Checksum sidecar included. Signing depends on configured repository secrets; this prerelease is not offered by the in-app updater."
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "LauncherZ PR #${{ github.event.number }} test build" --notes "$NOTES" --prerelease
           else
-            gh release create "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "LauncherZ PR #${{ github.event.number }} test build" --notes "Test APK containing the pinned Amphora runtime. Built from PR commit $GITHUB_SHA. Checksum sidecar included. Signing depends on configured repository secrets." --prerelease
+            gh release create "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "LauncherZ PR #${{ github.event.number }} test build" --notes "$NOTES" --prerelease
           fi
 
       - name: Publish optimized APK to GitHub Release
