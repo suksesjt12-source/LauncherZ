@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private var pendingGameRoot by mutableStateOf<File?>(null)
     private var settingsGame by mutableStateOf<Game?>(null)
     private var gameSettings by mutableStateOf<ResolvedSettings?>(null)
+    private var runtimeUpdateApplying = false
 
     private val gameFolderPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -64,6 +65,11 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             sdk.library.games.collect { value -> games = value.orEmpty().filterNot { it.hidden } }
+        }
+        lifecycleScope.launch {
+            sdk.runtime.availableUpdate.collect { update ->
+                if (update != null) applyRuntimeUpdateIfReady()
+            }
         }
         lifecycleScope.launch {
             sdk.runtime.state.collect { state ->
@@ -94,6 +100,7 @@ class MainActivity : ComponentActivity() {
                         progress = 1f
                         progressLabel = "Runtime siap • 100%"
                         message = "Runtime Amphora terverifikasi dan siap digunakan."
+                        applyRuntimeUpdateIfReady()
                     }
                     is RuntimeState.Failed -> {
                         busy = false
@@ -138,6 +145,25 @@ class MainActivity : ComponentActivity() {
 
     private fun runtimeStatusMessage(value: String) {
         message = value
+    }
+
+    private fun applyRuntimeUpdateIfReady() {
+        if (runtimeUpdateApplying || runtimeState !is RuntimeState.Ready ||
+            sdk.runtime.availableUpdate.value == null
+        ) return
+
+        runtimeUpdateApplying = true
+        busy = true
+        message = "Pembaruan runtime Amphora tersedia. Mengunduh dan memasangnya..."
+        lifecycleScope.launch {
+            val result = runCatching { sdk.runtime.applyUpdate() }
+            busy = false
+            progress = if (runtimeState is RuntimeState.Ready) 1f else progress
+            message = result.fold(
+                onSuccess = { "Pembaruan runtime: $it" },
+                onFailure = { "Pembaruan runtime gagal: ${it.message ?: it.javaClass.simpleName}" }
+            )
+        }
     }
 
     private fun importGameFolder(uri: Uri) {
