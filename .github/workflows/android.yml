@@ -111,13 +111,19 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$APK"
 
-      - name: Upload installable APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: launcherz-bundled-runtime-arm64
-          path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-          retention-days: 14
+      - name: Publish PR APK to downloadable prerelease
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          TAG="launcherz-pr-${{ github.event.number }}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "LauncherZ PR #${{ github.event.number }} test build" --notes "Test APK containing the pinned Amphora runtime. Built from PR commit $GITHUB_SHA. Temporary debug signing; not a production upgrade build." --prerelease
+          fi
 
       - name: Publish optimized APK to GitHub Release
         if: github.event_name != 'pull_request'
