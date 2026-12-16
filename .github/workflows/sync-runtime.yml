@@ -22,7 +22,7 @@ jobs:
         with:
           fetch-depth: 0
           submodules: recursive
-          token: ${ github.token ${
+          token: ${{ github.token }}
 
       - name: Check for a newer runtime recipe in Amphora
         id: sync
@@ -50,8 +50,8 @@ jobs:
       - name: Build a new LauncherZ APK
         if: steps.sync.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${ github.token ${
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref main
-          echo "Dispatched Android CI for runtime ${ steps.sync.outputs.new_runtime ${."
+          echo "Dispatched Android CI for runtime ${{ steps.sync.outputs.new_runtime }}."
