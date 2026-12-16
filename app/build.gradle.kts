@@ -34,6 +34,8 @@ android {
             // Remove resources that are no longer referenced after code shrinking.
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Temporary CI/test signing. Use a private upload keystore for production updates.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 }
