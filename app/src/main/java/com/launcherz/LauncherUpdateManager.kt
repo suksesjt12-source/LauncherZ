@@ -33,7 +33,7 @@ object LauncherUpdateManager {
             val releases = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
             (0 until releases.length())
                 .map { releases.getJSONObject(it) }
-                .filter { !it.optBoolean("draft", true) }
+                .filter { !it.optBoolean("draft", true) && !it.optBoolean("prerelease", true) }
                 .mapNotNull { release ->
                     val tag = release.optString("tag_name")
                     val code = tag.removePrefix("launcherz-release-").toIntOrNull()
