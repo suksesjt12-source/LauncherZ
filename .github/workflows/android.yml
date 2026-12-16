@@ -51,7 +51,7 @@ jobs:
 
       - name: Report APK size and contents
         run: |
-          APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           echo "## LauncherZ release APK" >> "$GITHUB_STEP_SUMMARY"
           du -h "$APK" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -59,12 +59,26 @@ jobs:
           echo "Largest APK entries:" >> "$GITHUB_STEP_SUMMARY"
           unzip -l "$APK" | sort -nr | head -n 16 | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify APK signature
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+
+      - name: Upload installable APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcherz-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Publish optimized APK to GitHub Release
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           TAG="launcherz-release-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --title "LauncherZ optimized release ${GITHUB_RUN_NUMBER}" --notes "R8 code shrinking and resource shrinking enabled. ARM64-only release APK. Built from commit ${GITHUB_SHA}." --prerelease
