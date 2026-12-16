@@ -85,14 +85,6 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$APK"
 
-      - name: Upload installable APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: launcherz-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Publish optimized APK to GitHub Release
         if: github.event_name != 'pull_request'
         env:
