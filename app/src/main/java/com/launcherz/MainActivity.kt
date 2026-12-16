@@ -52,7 +52,6 @@ class MainActivity : ComponentActivity() {
     private var busy by mutableStateOf(false)
     private var runtimeArchiveReady by mutableStateOf(false)
     private var availableUpdate by mutableStateOf<LauncherUpdateInfo?>(null)
-    private var updateBusy by mutableStateOf(false)
     private var message by mutableStateOf("Pilih folder game PC untuk mengimpornya.")
     private var pendingExecutables by mutableStateOf<List<File>>(emptyList())
     private var pendingGameRoot by mutableStateOf<File?>(null)
@@ -153,7 +152,7 @@ class MainActivity : ComponentActivity() {
                             Text("Versi ${update.tag} tersedia. Unduh APK dari GitHub Releases terlebih dahulu. Setelah selesai, hapus LauncherZ lama lalu pasang APK baru. Penghapusan aplikasi dapat menghapus data internal LauncherZ; file game di penyimpanan bersama tetap aman.")
                         },
                         confirmButton = {
-                            TextButton(enabled = !updateBusy, onClick = { openReleasePage(update) }) {
+                            TextButton(onClick = { openReleasePage(update) }) {
                                 Text("Buka GitHub Releases")
                             }
                         },
