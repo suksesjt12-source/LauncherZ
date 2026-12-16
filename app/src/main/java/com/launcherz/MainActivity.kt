@@ -59,11 +59,6 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) importGameFolder(uri)
         }
-    private val runtimePicker =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) installRuntime(uri)
-        }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -78,13 +73,21 @@ class MainActivity : ComponentActivity() {
                         if (!busy) runtimeStatusMessage("Memeriksa runtime...")
                     }
                     is RuntimeState.Missing -> {
-                        if (!busy) runtimeStatusMessage("Runtime belum dipasang")
+                        if (!busy) {
+                            runtimeStatusMessage("Runtime belum dipasang. Mengunduh paket resmi Amphora...")
+                            sdk.runtime.install()
+                        }
                     }
                     is RuntimeState.Working -> {
                         busy = true
                         progress = state.fraction.coerceIn(0f, 1f)
-                        progressLabel = state.phase.label
-                        message = "Memasang runtime Amphora..."
+                        progressLabel = when (state.phase) {
+                            build.amphora.sdk.engine.InstallPhase.Downloading -> "Mengunduh runtime Amphora"
+                            build.amphora.sdk.engine.InstallPhase.Verifying -> "Memverifikasi SHA-256"
+                            build.amphora.sdk.engine.InstallPhase.Extracting -> "Mengekstrak runtime"
+                            build.amphora.sdk.engine.InstallPhase.Finalizing -> "Menyelesaikan instalasi"
+                        }
+                        message = "Runtime dikelola langsung oleh LauncherZ. Jangan tutup aplikasi selama proses berlangsung."
                     }
                     is RuntimeState.Ready -> {
                         busy = false
@@ -113,7 +116,7 @@ class MainActivity : ComponentActivity() {
                     pendingExecutables = pendingExecutables,
                     pendingRoot = pendingGameRoot,
                     onAddGame = { if (!busy) gameFolderPicker.launch(null) },
-                    onInstallRuntime = { if (!busy) runtimePicker.launch(arrayOf("*/*")) },
+                    onInstallRuntime = { if (!busy) sdk.runtime.install() },
                     onChooseExecutable = ::registerExecutable,
                     onCancelExecutableChoice = {
                         pendingExecutables = emptyList()
@@ -135,57 +138,6 @@ class MainActivity : ComponentActivity() {
 
     private fun runtimeStatusMessage(value: String) {
         message = value
-    }
-
-    private fun installRuntime(uri: Uri) {
-        if (busy) return
-        val artifact = sdk.recipe.runtime
-        val sideloadDir = sdk.sideloadDir
-        if (sideloadDir == null) {
-            message = "Penyimpanan side-load runtime tidak tersedia pada perangkat ini."
-            return
-        }
-        busy = true
-        progress = 0f
-        progressLabel = "Menyalin paket runtime"
-        message = "Menyalin arsip Amphora..."
-        lifecycleScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    sideloadDir.mkdirs()
-                    val target = File(sideloadDir, artifact.archiveName)
-                    contentResolver.openInputStream(uri)?.use { input ->
-                        FileOutputStream(target).use { output ->
-                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                            var copied = 0L
-                            while (true) {
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                output.write(buffer, 0, count)
-                                copied += count
-                                withContext(Dispatchers.Main) {
-                                    progress = if (artifact.size > 0) {
-                                        (copied.toFloat() / artifact.size * 0.10f).coerceIn(0f, 0.10f)
-                                    } else 0.05f
-                                }
-                            }
-                        }
-                    } ?: error("File runtime tidak dapat dibaca")
-                    require(target.length() == artifact.size) {
-                        "Ukuran arsip tidak cocok. Diperlukan ${artifact.size} byte."
-                    }
-                }
-                progress = 0.10f
-                progressLabel = "Memverifikasi dan mengekstrak runtime"
-                message = "SDK Amphora sedang memverifikasi SHA-256 dan memasang runtime."
-                sdk.runtime.refresh()
-                sdk.runtime.install()
-            } catch (error: Exception) {
-                busy = false
-                progressLabel = ""
-                message = "Gagal menyiapkan runtime: ${error.message ?: error.javaClass.simpleName}"
-            }
-        }
     }
 
     private fun importGameFolder(uri: Uri) {
