@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private var progress by mutableFloatStateOf(0f)
     private var progressLabel by mutableStateOf("")
     private var busy by mutableStateOf(false)
+    private var runtimeArchiveReady by mutableStateOf(false)
     private var message by mutableStateOf("Pilih folder game PC untuk mengimpornya.")
     private var pendingExecutables by mutableStateOf<List<File>>(emptyList())
     private var pendingGameRoot by mutableStateOf<File?>(null)
@@ -64,6 +65,8 @@ class MainActivity : ComponentActivity() {
 
         // Stage the APK-bundled archive before creating AmphoraSdk: RuntimeManager
         // checks its app-specific external-files sideload directory during startup.
+        busy = true
+        progressLabel = "Menyiapkan runtime bawaan"
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -82,6 +85,8 @@ class MainActivity : ComponentActivity() {
                     }
                     check(archive.length() == expectedSize) { "Arsip runtime bawaan tidak lengkap" }
                 }
+                runtimeArchiveReady = true
+                busy = false
 
                 lifecycleScope.launch {
                     sdk.library.games.collect { value -> games = value.orEmpty().filterNot { it.hidden } }
@@ -125,11 +130,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } catch (error: Exception) {
-                runtimeState = RuntimeState.Failed(
-                    (sdk.runtime.state.value as? RuntimeState.Missing)?.artifact
-                        ?: error("Runtime recipe tidak tersedia"),
-                    build.amphora.sdk.engine.RuntimeError.Io(error.message ?: "Gagal menyiapkan runtime bawaan")
-                )
+                busy = false
+                progressLabel = ""
                 message = "Runtime bawaan tidak dapat disiapkan: ${error.message}"
             }
         }
@@ -146,7 +148,7 @@ class MainActivity : ComponentActivity() {
                     pendingExecutables = pendingExecutables,
                     pendingRoot = pendingGameRoot,
                     onAddGame = { if (!busy) gameFolderPicker.launch(null) },
-                    onInstallRuntime = { if (!busy) sdk.runtime.install() },
+                    onInstallRuntime = { if (!busy && runtimeArchiveReady) sdk.runtime.install() },
                     onChooseExecutable = ::registerExecutable,
                     onCancelExecutableChoice = {
                         pendingExecutables = emptyList()
