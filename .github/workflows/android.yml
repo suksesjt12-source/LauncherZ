@@ -94,7 +94,24 @@ jobs:
           test "$ACTUAL_SIZE" = "$SIZE"
           echo "Bundled runtime: $NAME ($ACTUAL_SIZE bytes; SHA-256 verified)" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Configure stable release signing (optional repository secrets)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.LAUNCHERZ_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/launcherz-release.jks"
+            echo "LAUNCHERZ_KEYSTORE_PATH=$RUNNER_TEMP/launcherz-release.jks" >> "$GITHUB_ENV"
+            echo "Production signing keystore configured."
+          else
+            echo "::warning::Production keystore secrets are missing; this build uses temporary debug signing and cannot update an existing differently-signed installation."
+          fi
+
       - name: Build optimized ARM64 release APK
+        env:
+          LAUNCHERZ_KEYSTORE_PASSWORD: ${{ secrets.LAUNCHERZ_KEYSTORE_PASSWORD }}
+          LAUNCHERZ_KEY_ALIAS: ${{ secrets.LAUNCHERZ_KEY_ALIAS }}
+          LAUNCHERZ_KEY_PASSWORD: ${{ secrets.LAUNCHERZ_KEY_PASSWORD }}
         run: gradle --parallel --build-cache --configuration-cache --console=plain :app:assembleRelease
 
       - name: Report APK size
@@ -111,6 +128,10 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$APK"
 
+      - name: Generate APK SHA-256 manifest
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          sha256sum "$APK" | awk '{print $1}' > "$APK.sha256"
       - name: Publish PR APK to downloadable prerelease
         if: github.event_name == 'pull_request'
         env:
@@ -120,9 +141,9 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
           TAG="launcherz-pr-${{ github.event.number }}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "LauncherZ PR #${{ github.event.number }} test build" --notes "Test APK containing the pinned Amphora runtime. Built from PR commit $GITHUB_SHA. Temporary debug signing; not a production upgrade build." --prerelease
+            gh release create "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "LauncherZ PR #${{ github.event.number }} test build" --notes "Test APK containing the pinned Amphora runtime. Built from PR commit $GITHUB_SHA. Checksum sidecar included. Signing depends on configured repository secrets." --prerelease
           fi
 
       - name: Publish optimized APK to GitHub Release
@@ -133,4 +154,4 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           TAG="launcherz-release-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --title "LauncherZ optimized release ${GITHUB_RUN_NUMBER}" --notes "R8 and resource shrinking enabled. ARM64-only APK with temporary debug signing for testing. Built from commit ${GITHUB_SHA}." --prerelease
+          gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --title "LauncherZ optimized release ${GITHUB_RUN_NUMBER}" --notes "ARM64 APK with bundled Amphora runtime and SHA-256 sidecar. Built from commit ${GITHUB_SHA}. Stable in-place upgrades require production signing secrets." --prerelease
