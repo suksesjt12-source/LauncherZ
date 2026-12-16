@@ -7,7 +7,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -152,11 +151,11 @@ class MainActivity : ComponentActivity() {
                         onDismissRequest = { if (!updateBusy) availableUpdate = null },
                         title = { Text("Pembaruan LauncherZ tersedia") },
                         text = {
-                            Text(if (updateBusy) "Mengunduh dan memverifikasi APK..." else "Versi ${update.tag} tersedia. Runtime Amphora sudah termasuk di dalam APK baru.")
+                            Text("Versi ${update.tag} tersedia. Unduh APK dari GitHub Releases terlebih dahulu. Setelah selesai, hapus LauncherZ lama lalu pasang APK baru. Penghapusan aplikasi dapat menghapus data internal LauncherZ; file game di penyimpanan bersama tetap aman.")
                         },
                         confirmButton = {
-                            TextButton(enabled = !updateBusy, onClick = { downloadAndInstallUpdate(update) }) {
-                                Text(if (updateBusy) "Memproses..." else "Unduh & pasang")
+                            TextButton(enabled = !updateBusy, onClick = { openReleasePage(update) }) {
+                                Text("Buka GitHub Releases")
                             }
                         },
                         dismissButton = {
@@ -194,32 +193,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun downloadAndInstallUpdate(update: LauncherUpdateInfo) {
-        if (updateBusy) return
-        updateBusy = true
-        lifecycleScope.launch {
-            try {
-                val apk = LauncherUpdateManager.downloadAndVerify(this@MainActivity, update)
-                updateBusy = false
-                if (!packageManager.canRequestPackageInstalls()) {
-                    startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-                    message = "Izinkan pemasangan aplikasi untuk LauncherZ, lalu tekan pembaruan lagi."
-                    return@launch
-                }
-                val contentUri = FileProvider.getUriForFile(
-                    this@MainActivity,
-                    "$packageName.fileprovider",
-                    apk
-                )
-                startActivity(Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(contentUri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                })
-            } catch (error: Exception) {
-                updateBusy = false
-                message = "Pembaruan gagal: ${error.message ?: error.javaClass.simpleName}"
-            }
+    private fun openReleasePage(update: LauncherUpdateInfo) {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+        }.onFailure { error ->
+            message = "Halaman GitHub Releases tidak dapat dibuka: ${error.message ?: error.javaClass.simpleName}"
         }
+        availableUpdate = null
     }
 
     private fun runtimeStatusMessage(value: String) {
