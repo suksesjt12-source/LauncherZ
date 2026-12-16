@@ -25,6 +25,7 @@ android {
         minSdk = 31
         targetSdk = 36
         ndk { abiFilters += "arm64-v8a" }
+        // GitHub Actions run numbers provide monotonically increasing update versions.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 2
         versionName = "0.2." + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
     }
