@@ -1,0 +1,57 @@
+name: Sync Amphora runtime into LauncherZ
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: launcherz-runtime-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout LauncherZ and its SDK submodule
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          token: ${ github.token ${
+
+      - name: Check for a newer runtime recipe in Amphora
+        id: sync
+        run: |
+          set -euo pipefail
+          SDK_REPO="https://github.com/suksesjt12-source/amphora.git"
+          OLD_RUNTIME="$(python3 -c 'import json; print(json.load(open("amphora-sdk/sdk/src/main/assets/amphora/recipe.json"))["runtime"]["name"])')"
+          git -C amphora-sdk fetch "$SDK_REPO" main
+          git -C amphora-sdk checkout FETCH_HEAD
+          NEW_RUNTIME="$(python3 -c 'import json; print(json.load(open("amphora-sdk/sdk/src/main/assets/amphora/recipe.json"))["runtime"]["name"])')"
+          echo "old_runtime=$OLD_RUNTIME" >> "$GITHUB_OUTPUT"
+          echo "new_runtime=$NEW_RUNTIME" >> "$GITHUB_OUTPUT"
+          if [ "$OLD_RUNTIME" = "$NEW_RUNTIME" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "LauncherZ already pins runtime $NEW_RUNTIME."
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add amphora-sdk
+          git commit -m "chore(runtime): sync Amphora runtime $NEW_RUNTIME"
+          git push origin HEAD:main
+
+      - name: Build a new LauncherZ APK
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${ github.token ${
+        run: |
+          set -euo pipefail
+          gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "Dispatched Android CI for runtime ${ steps.sync.outputs.new_runtime ${."
