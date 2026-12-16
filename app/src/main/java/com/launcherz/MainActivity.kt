@@ -54,7 +54,6 @@ class MainActivity : ComponentActivity() {
     private var pendingGameRoot by mutableStateOf<File?>(null)
     private var settingsGame by mutableStateOf<Game?>(null)
     private var gameSettings by mutableStateOf<ResolvedSettings?>(null)
-    private var runtimeUpdateApplying = false
 
     private val gameFolderPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -63,51 +62,75 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Stage the APK-bundled archive before creating AmphoraSdk: RuntimeManager
+        // checks its app-specific external-files sideload directory during startup.
         lifecycleScope.launch {
-            sdk.library.games.collect { value -> games = value.orEmpty().filterNot { it.hidden } }
-        }
-        lifecycleScope.launch {
-            sdk.runtime.availableUpdate.collect { update ->
-                if (update != null) applyRuntimeUpdateIfReady()
-            }
-        }
-        lifecycleScope.launch {
-            sdk.runtime.state.collect { state ->
-                runtimeState = state
-                when (state) {
-                    RuntimeState.Checking -> {
-                        if (!busy) runtimeStatusMessage("Memeriksa runtime...")
-                    }
-                    is RuntimeState.Missing -> {
-                        if (!busy) {
-                            runtimeStatusMessage("Runtime belum dipasang. Mengunduh paket resmi Amphora...")
-                            sdk.runtime.install()
+            try {
+                withContext(Dispatchers.IO) {
+                    val recipeText = assets.open("amphora/recipe.json").bufferedReader().use { it.readText() }
+                    val runtime = org.json.JSONObject(recipeText).getJSONObject("runtime")
+                    val archiveName = runtime.getString("name") + ".tar.xz"
+                    val expectedSize = runtime.getLong("size")
+                    val sideloadDir = getExternalFilesDir(null)
+                        ?: error("Penyimpanan aplikasi eksternal tidak tersedia")
+                    val archive = File(sideloadDir, archiveName)
+                    if (!archive.isFile || archive.length() != expectedSize) {
+                        archive.delete()
+                        assets.open("amphora/$archiveName").use { input ->
+                            FileOutputStream(archive).use { output -> input.copyTo(output) }
                         }
                     }
-                    is RuntimeState.Working -> {
-                        busy = true
-                        progress = state.fraction.coerceIn(0f, 1f)
-                        progressLabel = when (state.phase) {
-                            build.amphora.sdk.engine.InstallPhase.Downloading -> "Mengunduh runtime Amphora"
-                            build.amphora.sdk.engine.InstallPhase.Verifying -> "Memverifikasi SHA-256"
-                            build.amphora.sdk.engine.InstallPhase.Extracting -> "Mengekstrak runtime"
-                            build.amphora.sdk.engine.InstallPhase.Finalizing -> "Menyelesaikan instalasi"
+                    check(archive.length() == expectedSize) { "Arsip runtime bawaan tidak lengkap" }
+                }
+
+                lifecycleScope.launch {
+                    sdk.library.games.collect { value -> games = value.orEmpty().filterNot { it.hidden } }
+                }
+                lifecycleScope.launch {
+                    sdk.runtime.state.collect { state ->
+                        runtimeState = state
+                        when (state) {
+                            RuntimeState.Checking -> {
+                                if (!busy) runtimeStatusMessage("Memeriksa runtime bawaan...")
+                            }
+                            is RuntimeState.Missing -> {
+                                if (!busy) {
+                                    runtimeStatusMessage("Memasang runtime dari APK LauncherZ...")
+                                    sdk.runtime.install()
+                                }
+                            }
+                            is RuntimeState.Working -> {
+                                busy = true
+                                progress = state.fraction.coerceIn(0f, 1f)
+                                progressLabel = when (state.phase) {
+                                    build.amphora.sdk.engine.InstallPhase.Downloading -> "Menyiapkan runtime"
+                                    build.amphora.sdk.engine.InstallPhase.Verifying -> "Memverifikasi SHA-256"
+                                    build.amphora.sdk.engine.InstallPhase.Extracting -> "Mengekstrak runtime"
+                                    build.amphora.sdk.engine.InstallPhase.Finalizing -> "Menyelesaikan instalasi"
+                                }
+                                message = "Runtime terintegrasi dengan LauncherZ. Jangan tutup aplikasi selama proses berlangsung."
+                            }
+                            is RuntimeState.Ready -> {
+                                busy = false
+                                progress = 1f
+                                progressLabel = "Runtime siap • 100%"
+                                message = "Runtime bawaan LauncherZ terverifikasi dan siap digunakan."
+                            }
+                            is RuntimeState.Failed -> {
+                                busy = false
+                                progressLabel = ""
+                                message = "Pemasangan runtime gagal: ${state.error.message}"
+                            }
                         }
-                        message = "Runtime dikelola langsung oleh LauncherZ. Jangan tutup aplikasi selama proses berlangsung."
-                    }
-                    is RuntimeState.Ready -> {
-                        busy = false
-                        progress = 1f
-                        progressLabel = "Runtime siap • 100%"
-                        message = "Runtime Amphora terverifikasi dan siap digunakan."
-                        applyRuntimeUpdateIfReady()
-                    }
-                    is RuntimeState.Failed -> {
-                        busy = false
-                        progressLabel = ""
-                        message = "Pemasangan runtime gagal: ${state.error.message}"
                     }
                 }
+            } catch (error: Exception) {
+                runtimeState = RuntimeState.Failed(
+                    (sdk.runtime.state.value as? RuntimeState.Missing)?.artifact
+                        ?: error("Runtime recipe tidak tersedia"),
+                    build.amphora.sdk.engine.RuntimeError.Io(error.message ?: "Gagal menyiapkan runtime bawaan")
+                )
+                message = "Runtime bawaan tidak dapat disiapkan: ${error.message}"
             }
         }
 
@@ -145,25 +168,6 @@ class MainActivity : ComponentActivity() {
 
     private fun runtimeStatusMessage(value: String) {
         message = value
-    }
-
-    private fun applyRuntimeUpdateIfReady() {
-        if (runtimeUpdateApplying || runtimeState !is RuntimeState.Ready ||
-            sdk.runtime.availableUpdate.value == null
-        ) return
-
-        runtimeUpdateApplying = true
-        busy = true
-        message = "Pembaruan runtime Amphora tersedia. Mengunduh dan memasangnya..."
-        lifecycleScope.launch {
-            val result = runCatching { sdk.runtime.applyUpdate() }
-            busy = false
-            progress = if (runtimeState is RuntimeState.Ready) 1f else progress
-            message = result.fold(
-                onSuccess = { "Pembaruan runtime: $it" },
-                onFailure = { "Pembaruan runtime gagal: ${it.message ?: it.javaClass.simpleName}" }
-            )
-        }
     }
 
     private fun importGameFolder(uri: Uri) {
