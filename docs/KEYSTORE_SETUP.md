@@ -50,6 +50,25 @@ Do not share the secret values with anyone. GitHub does not reveal a secret's va
 
 Run the LauncherZ Android workflow on the bundled-runtime PR branch. Confirm the log says production signing is configured, the APK signature verifies, and the release is marked stable (not prerelease). Before relying on in-app updates, compare the signing certificate of the APK currently installed on the device with the new APK. A debug-signed old install cannot be updated in place by this production key; uninstalling it would remove its app data, so back up any important game/configuration data first.
 
+## Create the key without Termux (GitHub Codespaces)
+
+If you do not want to use Termux, you can use the browser-based terminal in GitHub Codespaces. This still creates the key in a private Codespace; it does not send the key to this public repository.
+
+1. Open the LauncherZ repository and switch to the `feature/bundled-runtime-apk` branch.
+2. Select **Code → Codespaces → Create codespace on feature/bundled-runtime-apk**. Codespaces availability and free usage quotas depend on your GitHub account.
+3. In the Codespaces terminal, run:
+
+   ```sh
+   bash scripts/create-launcherz-keystore.sh
+   ```
+
+4. Enter a strong password when prompted by `keytool`. Keep the password private; do not paste it into the terminal command or chat.
+5. In the Codespaces file Explorer, download `launcherz-release.jks` and `launcherz-keystore.base64.txt` to a private location you control. Do not commit either file.
+6. Add the four values listed above directly in GitHub **Settings → Secrets and variables → Actions**. The alias is exactly `launcherz-release`.
+7. After confirming both files are safely backed up and all four Actions secrets are saved, delete the Codespace. Keep an offline backup of the original JKS file and passwords.
+
+If Codespaces is unavailable on your account, do not generate the key in a public workflow or publish it as a build artifact. Ask for another secure local method instead.
+
 ## Recovery
 
 Keep the original JKS file and passwords. Do not delete the only copy after adding the Base64 secret. Never rotate this key just to make a new build.
