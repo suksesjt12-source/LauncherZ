@@ -156,8 +156,8 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           TAG="launcherz-release-${GITHUB_RUN_NUMBER}"
-          if [ -n "${LAUNCHERZ_KEYSTORE_PATH:-}" ]; then
-            gh release create "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" --title "LauncherZ ${GITHUB_RUN_NUMBER}" --notes "Production-signed ARM64 APK with bundled Amphora runtime and SHA-256 sidecar. Built from commit ${GITHUB_SHA}."
-          else
-            gh release create "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" --title "LauncherZ test build ${GITHUB_RUN_NUMBER}" --notes "Test-only APK with bundled Amphora runtime. No production keystore was configured; this build is not offered as an in-app update." --prerelease
+          SIGNING_NOTE="Production signing configured."
+          if [ -z "${LAUNCHERZ_KEYSTORE_PATH:-}" ]; then
+            SIGNING_NOTE="This APK uses CI debug signing. To install this release over a different LauncherZ signature, download the APK first, uninstall the old LauncherZ, then install the new APK. App-private data will be removed."
           fi
+          gh release create "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" --title "LauncherZ ${GITHUB_RUN_NUMBER}" --notes "ARM64 APK with bundled Amphora runtime and SHA-256 sidecar. ${SIGNING_NOTE} Built from commit ${GITHUB_SHA}."
