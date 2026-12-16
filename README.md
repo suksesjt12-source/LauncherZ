@@ -19,7 +19,8 @@ The SDK remains a reusable code module internally; it is not a separate app. Lau
 
 - Import a game directory through Android Storage Access Framework (SAF), copy it into app-private storage and show byte-based progress.
 - Detect executable files and register the selected game with the Amphora library.
-- Install and verify the separately packaged Amphora Android ARM64 runtime.
+- Download, verify, and install the Amphora Android ARM64 runtime directly inside LauncherZ; no separate runtime APK or manual archive picker is required.
+- Check the signed Amphora runtime channel in the background and apply compatible runtime updates from LauncherZ while preserving the prior runtime until the update is committed.
 - Show per-game settings from the Amphora settings catalog.
 - Launch game sessions through the internal Amphora session controller.
 - Keep the runtime archive separate from the LauncherZ APK.
@@ -29,12 +30,14 @@ The SDK remains a reusable code module internally; it is not a separate app. Lau
 - SDK source: https://github.com/suksesjt12-source/amphora
 - Pinned SDK submodule commit: 0f45f6212081d63e6c480f40fafc400167faa22c
 - Runtime build source: https://github.com/suksesjt12-source/amphora-engine
-- The SDK recipe pins the runtime package and verifies its archive hash before installation.
+- The SDK recipe pins the initial runtime package and verifies its SHA-256 before installation.
+- The SDK also checks the signed runtime update channel; LauncherZ automatically applies a verified compatible update when the runtime is ready and no game session is being launched.
+- The runtime archive remains separate from the APK to keep the LauncherZ download small; it is downloaded into app-private storage and managed by the SDK.
 - The Play action delegates session preparation and launch to sdk.sessions.launch().
 
 ## Validation
 
-LauncherZ CI validates the embedded Amphora SDK source (Spotless, SDK lint and SDK unit tests) before compiling the LauncherZ APK. A successful APK build does not prove that every Windows game launches or that the Mali Vulkan wrapper works on every device; runtime execution and GPU behavior still require on-device testing.
+LauncherZ CI validates the embedded Amphora SDK source (Spotless, SDK lint and SDK unit tests) before compiling the LauncherZ APK. A successful APK build does not prove that every Windows game launches or that the graphics stack works on every device. The current Amphora engine README documents device validation primarily on Adreno GPUs; Mali support and performance on the Infinix Hot 50 4G still require explicit runtime/device validation.
 
 ## Build
 
