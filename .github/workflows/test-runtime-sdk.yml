@@ -18,7 +18,7 @@ on:
       sdk_ref:
         description: Amphora SDK branch or commit to test
         required: true
-        default: test/owned-borderless-runtime
+        default: perf/disable-fossilize-recording
         type: string
 
 permissions:
@@ -41,8 +41,8 @@ jobs:
 
       - name: Checkout requested Amphora SDK test ref
         env:
-          SDK_REF: ${{ inputs.sdk_ref || 'test/owned-borderless-runtime' }}
-          EXPECTED_SDK_COMMIT: 5773f5ecf4fff8f6e862deed18737299019ce489
+          SDK_REF: ${{ inputs.sdk_ref || 'perf/disable-fossilize-recording' }}
+          EXPECTED_SDK_COMMIT: 60a064b6a484e8fb4d2feb9cfc3596072396c7c0
         run: |
           set -euo pipefail
           git -C amphora-sdk fetch origin "$SDK_REF"
@@ -146,7 +146,7 @@ jobs:
       - name: Upload install-checked test APK
         uses: actions/upload-artifact@v4
         with:
-          name: launcherz-pr7-root-hwnd-borderless-apk
+          name: launcherz-perf-fossilize-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
