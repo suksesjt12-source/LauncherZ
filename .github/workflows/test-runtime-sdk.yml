@@ -38,11 +38,14 @@ jobs:
       - name: Checkout requested Amphora SDK test ref
         env:
           SDK_REF: ${{ inputs.sdk_ref || 'test/owned-borderless-runtime' }}
+          EXPECTED_SDK_COMMIT: 3dd7fa1c586c98bb810f22cb06ad306dc73c1d2e
         run: |
           set -euo pipefail
           git -C amphora-sdk fetch origin "$SDK_REF"
           git -C amphora-sdk checkout --detach FETCH_HEAD
-          echo "SDK commit: $(git -C amphora-sdk rev-parse HEAD)"
+          ACTUAL_SDK_COMMIT="$(git -C amphora-sdk rev-parse HEAD)"
+          echo "SDK commit: $ACTUAL_SDK_COMMIT"
+          test "$ACTUAL_SDK_COMMIT" = "$EXPECTED_SDK_COMMIT"
           python3 - <<'PY'
           import json
           p="amphora-sdk/sdk/src/main/assets/amphora/recipe.json"
