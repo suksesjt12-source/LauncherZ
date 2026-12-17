@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         manualDriveFolderName = getSharedPreferences(
-            build.amphora.sdk.internal.container.PrefixDrives.MANUAL_DRIVE_PREFS,
+            "amphora_manual_drive",
             MODE_PRIVATE
         ).getString("y_label", null) ?: "Belum dipilih"
 
@@ -312,8 +312,9 @@ class MainActivity : ComponentActivity() {
                     parent.mkdirs()
                     val staging = File(parent, "Y.pending")
                     val destination = File(parent, "Y")
+                    val backup = File(parent, "Y.previous")
                     staging.deleteRecursively()
-                    destination.deleteRecursively()
+                    backup.deleteRecursively()
                     val total = measureDocumentTree(source).coerceAtLeast(1L)
                     var copied = 0L
                     copyDocumentTree(source, staging) { delta ->
@@ -325,14 +326,21 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     check(staging.isDirectory) { "Salinan folder Drive Y: gagal dibuat" }
-                    check(staging.renameTo(destination)) { "Tidak dapat mengaktifkan salinan Drive Y:" }
+                    if (destination.exists()) {
+                        check(destination.renameTo(backup)) { "Tidak dapat mencadangkan Drive Y: sebelumnya" }
+                    }
+                    if (!staging.renameTo(destination)) {
+                        if (backup.exists()) backup.renameTo(destination)
+                        error("Tidak dapat mengaktifkan salinan Drive Y:")
+                    }
+                    backup.deleteRecursively()
                     destination
                 }
                 getSharedPreferences(
-                    build.amphora.sdk.internal.container.PrefixDrives.MANUAL_DRIVE_PREFS,
+                    "amphora_manual_drive",
                     MODE_PRIVATE
                 ).edit()
-                    .putString(build.amphora.sdk.internal.container.PrefixDrives.MANUAL_DRIVE_Y_PATH, mountedDirectory.absolutePath)
+                    .putString("y_path", mountedDirectory.absolutePath)
                     .putString("y_label", source.name ?: mountedDirectory.name)
                     .commit()
                 manualDriveFolderName = source.name ?: mountedDirectory.name
