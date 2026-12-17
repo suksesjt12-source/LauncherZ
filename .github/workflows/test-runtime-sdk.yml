@@ -1,6 +1,10 @@
 name: Test personal Wine runtime via SDK branch
 
 on:
+  push:
+    branches: [test/personal-wine-runtime-sdk]
+    paths:
+      - ".github/workflows/test-runtime-sdk.yml"
   pull_request:
     branches: [main]
     paths:
