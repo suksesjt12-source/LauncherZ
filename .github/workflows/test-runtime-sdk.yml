@@ -5,10 +5,12 @@ on:
     branches: [test/personal-wine-runtime-sdk]
     paths:
       - ".github/workflows/test-runtime-sdk.yml"
+      - "app/build.gradle.kts"
   pull_request:
     branches: [main]
     paths:
       - ".github/workflows/test-runtime-sdk.yml"
+      - "app/build.gradle.kts"
   workflow_dispatch:
     inputs:
       sdk_ref:
@@ -27,7 +29,7 @@ env:
 
 jobs:
   test-runtime-integration:
-    name: Validate SDK and build LauncherZ test APK
+    name: Validate SDK and build install-checked LauncherZ APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout LauncherZ with pinned SDK
@@ -78,7 +80,7 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --channel=3 "platforms;android-37.2" "platform-tools"
+          "$SDKMANAGER" --channel=3 "platforms;android-37.2" "platform-tools" "build-tools;36.0.0"
 
       - name: Download and verify SDK-pinned runtime
         run: |
@@ -102,6 +104,27 @@ jobs:
       - name: Build LauncherZ test APK
         run: gradle --parallel --build-cache --console=plain :app:assembleDebug
 
+      - name: Verify APK signature, alignment, manifest and ABI
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -s "$APK"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          "$ZIPALIGN" -c -v 4 "$APK"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING"
+          echo "$BADGING" | grep -q "package: name='com.launcherz'"
+          echo "$BADGING" | grep -q "sdkVersion:'31'"
+          echo "$BADGING" | grep -q "targetSdkVersion:'36'"
+          echo "$BADGING" | grep -q "native-code: 'arm64-v8a'"
+          unzip -t "$APK" >/dev/null
+          sha256sum "$APK" | tee "$RUNNER_TEMP/apk-sha256.txt"
+          cat "$RUNNER_TEMP/apk-sha256.txt" >> "$GITHUB_STEP_SUMMARY"
+          echo "APK signature, alignment, manifest, ABI and ZIP checks passed." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify runtime assets inside test APK
         run: |
           set -euo pipefail
@@ -112,16 +135,16 @@ jobs:
           cmp "$RECIPE" "$RUNNER_TEMP/embedded-recipe.json"
           unzip -p "$APK" "assets/amphora/$NAME.tar.xz" | sha256sum --check <(python3 - "$RECIPE" <<'PY'
           import json,sys
-          r=json.load(open(sys.argv[1]))["runtime"]
+          r=json.load(open(sys.argv[1], encoding="utf-8"))["runtime"]
           print(r["sha256"]+"  -")
           PY
           )
           echo "Verified embedded recipe and runtime archive: $NAME" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload test APK
+      - name: Upload install-checked test APK
         uses: actions/upload-artifact@v4
         with:
-          name: launcherz-personal-wine-runtime-test
+          name: launcherz-pr4-install-checked-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
