@@ -7,12 +7,22 @@ val launcherZKeystorePath = System.getenv("LAUNCHERZ_KEYSTORE_PATH")
 
 android {
     signingConfigs {
+        // Keep the test APK compatible with Android package verifiers that
+        // still inspect the legacy JAR signature, while retaining v2/v3.
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
         if (!launcherZKeystorePath.isNullOrBlank()) {
             create("production") {
                 storeFile = file(launcherZKeystorePath)
                 storePassword = System.getenv("LAUNCHERZ_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("LAUNCHERZ_KEY_ALIAS")
                 keyPassword = System.getenv("LAUNCHERZ_KEY_PASSWORD")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
