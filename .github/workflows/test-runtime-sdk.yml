@@ -89,6 +89,7 @@ jobs:
           )
           NAME="${META[0]}"; URL="${META[1]}"; SHA="${META[2]}"; SIZE="${META[3]}"
           mkdir -p app/src/main/assets/amphora
+          cp "$RECIPE" app/src/main/assets/amphora/recipe.json
           ARCHIVE="app/src/main/assets/amphora/$NAME.tar.xz"
           curl --fail --location --retry 4 --retry-all-errors "$URL" --output "$ARCHIVE"
           echo "$SHA  $ARCHIVE" | sha256sum --check -
