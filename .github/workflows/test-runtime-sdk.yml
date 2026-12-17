@@ -40,7 +40,7 @@ jobs:
       - name: Checkout requested Amphora SDK test ref
         env:
           SDK_REF: ${{ inputs.sdk_ref || 'test/owned-borderless-runtime' }}
-          EXPECTED_SDK_COMMIT: 0e69d08cf155b071d8c58de60df70c92c4cbccee
+          EXPECTED_SDK_COMMIT: ff38d2dbbc47c09bd930e303e59bddb64c266810
         run: |
           set -euo pipefail
           git -C amphora-sdk fetch origin "$SDK_REF"
@@ -144,7 +144,7 @@ jobs:
       - name: Upload install-checked test APK
         uses: actions/upload-artifact@v4
         with:
-          name: launcherz-pr4-install-checked-apk
+          name: launcherz-pr5-install-checked-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
