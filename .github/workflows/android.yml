@@ -131,6 +131,22 @@ jobs:
           LAUNCHERZ_KEY_PASSWORD: ${{ secrets.LAUNCHERZ_KEY_PASSWORD }}
         run: gradle --parallel --build-cache --configuration-cache --console=plain :app:assembleRelease
 
+      - name: Verify runtime assets inside release APK
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          RECIPE="amphora-sdk/sdk/src/main/assets/amphora/recipe.json"
+          NAME="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["runtime"]["name"])' "$RECIPE")"
+          unzip -p "$APK" assets/amphora/recipe.json > "$RUNNER_TEMP/embedded-recipe.json"
+          cmp "$RECIPE" "$RUNNER_TEMP/embedded-recipe.json"
+          unzip -p "$APK" "assets/amphora/$NAME.tar.xz" | sha256sum --check <(python3 - "$RECIPE" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))["runtime"]
+          print(r["sha256"]+"  -")
+          PY
+          )
+          echo "Verified embedded recipe and runtime archive: $NAME" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Report APK size
         run: |
           APK="app/build/outputs/apk/release/app-release.apk"
