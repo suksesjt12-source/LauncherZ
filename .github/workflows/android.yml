@@ -33,14 +33,6 @@ jobs:
           git -C amphora-sdk checkout --detach FETCH_HEAD
           echo "PR SDK commit: $(git -C amphora-sdk rev-parse HEAD)"
 
-      - name: Checkout test Amphora SDK for PR
-        if: github.event_name == 'pull_request'
-        run: |
-          set -euo pipefail
-          git -C amphora-sdk fetch origin test/owned-borderless-runtime
-          git -C amphora-sdk checkout --detach FETCH_HEAD
-          echo "PR SDK commit: $(git -C amphora-sdk rev-parse HEAD)"
-
       - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
@@ -65,6 +57,14 @@ jobs:
         uses: actions/checkout@v5
         with:
           submodules: recursive
+
+      - name: Checkout test Amphora SDK for PR
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          git -C amphora-sdk fetch origin test/owned-borderless-runtime
+          git -C amphora-sdk checkout --detach FETCH_HEAD
+          echo "PR SDK commit: $(git -C amphora-sdk rev-parse HEAD)"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
