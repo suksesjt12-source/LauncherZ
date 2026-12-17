@@ -14,7 +14,7 @@ on:
       sdk_ref:
         description: Amphora SDK branch or commit to test
         required: true
-        default: test/personal-wine-borderless-runtime
+        default: test/owned-borderless-runtime
         type: string
 
 permissions:
@@ -37,7 +37,7 @@ jobs:
 
       - name: Checkout requested Amphora SDK test ref
         env:
-          SDK_REF: ${{ inputs.sdk_ref || 'test/personal-wine-borderless-runtime' }}
+          SDK_REF: ${{ inputs.sdk_ref || 'test/owned-borderless-runtime' }}
         run: |
           set -euo pipefail
           git -C amphora-sdk fetch origin "$SDK_REF"
