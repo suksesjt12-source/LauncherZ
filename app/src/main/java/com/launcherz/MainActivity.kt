@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
     private var busy by mutableStateOf(false)
     private var runtimeArchiveReady by mutableStateOf(false)
     private var availableUpdate by mutableStateOf<LauncherUpdateInfo?>(null)
-    private var message by mutableStateOf("Pilih folder game PC untuk mengimpornya.")
+    private var message by mutableStateOf("Pilih folder game PC untuk menambahkannya.")
     private var pendingExecutables by mutableStateOf<List<File>>(emptyList())
     private var pendingGameRoot by mutableStateOf<File?>(null)
     private var pendingFolderUri: Uri? = null
@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
         if (busy) return
         if (!Environment.isExternalStorageManager()) {
             pendingFolderUri = uri
-            message = "Izinkan akses file agar runtime dapat membaca game langsung dari lokasi aslinya."
+            message = "Android meminta izin Akses semua file (akses luas ke penyimpanan bersama). LauncherZ memerlukannya agar runtime dapat membaca file game dari folder yang kamu pilih tanpa menyalinnya."
             val intent = Intent(
                 Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                 Uri.parse("package:$packageName")
