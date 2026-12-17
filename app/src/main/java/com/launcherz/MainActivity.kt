@@ -425,7 +425,9 @@ private fun RuntimeSettingsDialog(
                             val visible = spec.visibleWhen?.let { (otherId, expected) ->
                                 settings.value(otherId) == expected
                             } ?: true
-                            if (visible) {
+                            // Keep conditional catalog entries visible so advanced controls are discoverable.
+                            // Their condition is shown in the row metadata instead of hiding the setting.
+                            if (true) {
                                 item(key = spec.id) {
                                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(
@@ -438,6 +440,16 @@ private fun RuntimeSettingsDialog(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        spec.visibleWhen?.let { (dependencyId, expectedValue) ->
+                                            val dependencyActive = settings.value(dependencyId) == expectedValue
+                                            Text(
+                                                if (dependencyActive) "Kondisi aktif: $dependencyId = $expectedValue"
+                                                else "Kondisi belum aktif: $dependencyId harus bernilai $expectedValue",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (dependencyActive) MaterialTheme.colorScheme.tertiary
+                                                else MaterialTheme.colorScheme.error
+                                            )
+                                        }
                                         when (val availability = settings[spec.id].availability) {
                                             is build.amphora.sdk.settings.Availability.Available -> Unit
                                             is build.amphora.sdk.settings.Availability.NeedsComponent -> Text(
