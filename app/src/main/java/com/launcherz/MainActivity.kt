@@ -433,6 +433,31 @@ private fun RuntimeSettingsDialog(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary
                                         )
+                                        Text(
+                                            "Sumber nilai: ${settings[spec.id].source.label}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        when (val availability = settings[spec.id].availability) {
+                                            is build.amphora.sdk.settings.Availability.Available -> Unit
+                                            is build.amphora.sdk.settings.Availability.NeedsComponent -> Text(
+                                                "Tidak aktif: memerlukan komponen ${availability.component.name}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                            is build.amphora.sdk.settings.Availability.Planned -> Text(
+                                                "Belum didukung runtime: ${availability.note}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                        settings[spec.id].invalid.forEach { invalidSource ->
+                                            Text(
+                                                "Nilai dari ${invalidSource.label} ditolak karena validasi",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
                                     }
                                     when (val type = spec.type) {
                                         is SettingType.Choice -> SettingChoiceRow(
