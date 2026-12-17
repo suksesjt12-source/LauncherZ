@@ -119,13 +119,13 @@ class MainActivity : ComponentActivity() {
                                     build.amphora.sdk.engine.InstallPhase.Extracting -> "Mengekstrak runtime"
                                     build.amphora.sdk.engine.InstallPhase.Finalizing -> "Menyelesaikan instalasi"
                                 }
-                                message = "Runtime terintegrasi dengan LauncherZ. Jangan tutup aplikasi selama proses berlangsung."
+                                message = ""
                             }
                             is RuntimeState.Ready -> {
                                 busy = false
                                 progress = 1f
-                                progressLabel = "Runtime siap • 100%"
-                                message = "Runtime bawaan LauncherZ terverifikasi dan siap digunakan."
+                                progressLabel = "Runtime siap"
+                                message = ""
                             }
                             is RuntimeState.Failed -> {
                                 busy = false
@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
         busy = true
         progress = 0f
         progressLabel = "Menghitung isi folder game"
-        message = "Menyalin folder game ke penyimpanan aplikasi agar dapat dipakai SDK Amphora."
+        message = "Mengimpor game..."
         lifecycleScope.launch {
             try {
                 val destination = withContext(Dispatchers.IO) {
@@ -250,7 +250,7 @@ class MainActivity : ComponentActivity() {
                 }
                 busy = false
                 progress = 1f
-                progressLabel = "Impor folder selesai • 100%"
+                progressLabel = "Impor selesai"
                 if (executables.isEmpty()) {
                     message = "Folder disalin, tetapi tidak ditemukan file .exe."
                     return@launch
@@ -309,8 +309,8 @@ class MainActivity : ComponentActivity() {
         pendingGameRoot = null
         busy = true
         progress = 0f
-        progressLabel = "Mendaftarkan game ke Amphora"
-        message = "Mendaftarkan game ke Amphora..."
+        progressLabel = "Menambahkan game"
+        message = "Menambahkan game..."
         lifecycleScope.launch {
             when (val result = sdk.library.add(executable, rootDir = root, title = root.name)) {
                 is AddResult.Added -> message = "Game '${result.game.title}' berhasil diimpor."
@@ -319,7 +319,7 @@ class MainActivity : ComponentActivity() {
             }
             busy = false
             progress = 1f
-            progressLabel = "Pendaftaran selesai • 100%"
+            progressLabel = "Pendaftaran selesai"
         }
     }
 
@@ -345,7 +345,7 @@ class MainActivity : ComponentActivity() {
 
     private fun playGame(game: Game) {
         if (busy || runtimeState !is RuntimeState.Ready) {
-            message = "Pasang dan verifikasi runtime Amphora sebelum menjalankan game."
+            message = "Tunggu sampai runtime siap sebelum menjalankan game."
             return
         }
         busy = true
@@ -390,8 +390,6 @@ private fun GameSettingsDialog(
                         item(key = "group_${group.name}") {
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(group.title, style = MaterialTheme.typography.titleMedium)
-                                Text(group.summary, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         specs.forEach { spec ->
@@ -429,13 +427,6 @@ private fun GameSettingsDialog(
                             }
                         }
                     }
-                }
-                item {
-                    Text(
-                        "Opsi yang memerlukan komponen runtime tertentu hanya berfungsi jika komponen tersebut tersedia.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         },
@@ -534,11 +525,11 @@ private fun SettingTextRow(
 @Composable
 private fun LauncherZTheme(content: @Composable () -> Unit) {
     val colors = darkColorScheme(
-        primary = Color(0xFFB7C4D8),
-        background = Color(0xFF101114),
-        surface = Color(0xFF191B20),
-        onBackground = Color(0xFFF0F1F3),
-        onSurface = Color(0xFFF0F1F3)
+        primary = Color(0xFFFF7A00),
+        background = Color(0xFF09090D),
+        surface = Color(0xFF17171D),
+        onBackground = Color(0xFFF2F2F4),
+        onSurface = Color(0xFFF2F2F4)
     )
     MaterialTheme(colorScheme = colors, content = content)
 }
@@ -616,11 +607,6 @@ private fun LauncherScreen(
                 title = {
                     Column {
                         Text("LauncherZ", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "PC game library",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -645,11 +631,7 @@ private fun LauncherScreen(
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Pustaka game", style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        "Folder game akan disalin, lalu executable didaftarkan ke SDK Amphora.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("Game", style = MaterialTheme.typography.headlineSmall)
                 }
             }
             if (!runtimeReady) {
