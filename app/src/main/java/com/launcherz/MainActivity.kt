@@ -33,7 +33,6 @@ import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.settings.ResolvedSettings
 import build.amphora.sdk.settings.SettingType
 import build.amphora.sdk.settings.SettingGroup
-import build.amphora.sdk.settings.SettingLevel
 import build.amphora.sdk.settings.SettingsCatalog
 import java.io.File
 import java.io.FileOutputStream
@@ -412,7 +411,7 @@ private fun RuntimeSettingsDialog(
             ) {
                 groups.forEach { group ->
                     val specs = SettingsCatalog.all.filter {
-                        it.group == group && if (globalOnly) it.scope.global else it.scope.game
+                        it.group == group && (if (globalOnly) it.scope.global else it.scope.game)
                     }
                     if (specs.isNotEmpty()) {
                         item(key = "group_${group.name}") {
