@@ -459,6 +459,47 @@ private fun RuntimeSettingsDialog(
                                             onApply = { onChange(spec.id, it) }
                                         )
                                     }
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 2.dp, bottom = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            spec.doc.rationale(context),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            "ID: ${spec.id} · Default: ${spec.default}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            "Tujuan: ${spec.targets(context).joinToString()}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        spec.requires?.let {
+                                            Text(
+                                                "Memerlukan komponen: ${it.name}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.tertiary
+                                            )
+                                        }
+                                        spec.planned(context)?.let {
+                                            Text(
+                                                "Belum diimplementasikan: $it",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                        spec.doc.verify(context)?.let {
+                                            Text(
+                                                "Verifikasi: $it",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
