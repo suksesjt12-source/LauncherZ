@@ -99,6 +99,22 @@ jobs:
       - name: Build LauncherZ test APK
         run: gradle --parallel --build-cache --console=plain :app:assembleDebug
 
+      - name: Verify runtime assets inside test APK
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          RECIPE="amphora-sdk/sdk/src/main/assets/amphora/recipe.json"
+          NAME="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["runtime"]["name"])' "$RECIPE")"
+          unzip -p "$APK" assets/amphora/recipe.json > "$RUNNER_TEMP/embedded-recipe.json"
+          cmp "$RECIPE" "$RUNNER_TEMP/embedded-recipe.json"
+          unzip -p "$APK" "assets/amphora/$NAME.tar.xz" | sha256sum --check <(python3 - "$RECIPE" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))["runtime"]
+          print(r["sha256"]+"  -")
+          PY
+          )
+          echo "Verified embedded recipe and runtime archive: $NAME" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload test APK
         uses: actions/upload-artifact@v4
         with:
