@@ -58,13 +58,23 @@ class MainActivity : ComponentActivity() {
     private var gameSettings by mutableStateOf<ResolvedSettings?>(null)
     private var globalSettings by mutableStateOf<ResolvedSettings?>(null)
     private var showGlobalSettings by mutableStateOf(false)
+    private var manualDriveFolderName by mutableStateOf("Belum dipilih")
 
     private val gameFolderPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) importGameFolder(uri)
         }
+    private val manualDrivePicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) importManualDriveFolder(uri)
+        }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        manualDriveFolderName = getSharedPreferences(
+            build.amphora.sdk.internal.container.PrefixDrives.MANUAL_DRIVE_PREFS,
+            MODE_PRIVATE
+        ).getString("y_label", null) ?: "Belum dipilih"
 
         lifecycleScope.launch {
             availableUpdate = runCatching { LauncherUpdateManager.check(this@MainActivity) }.getOrNull()
@@ -172,6 +182,8 @@ class MainActivity : ComponentActivity() {
                     pendingExecutables = pendingExecutables,
                     pendingRoot = pendingGameRoot,
                     onAddGame = { if (!busy) gameFolderPicker.launch(null) },
+                    manualDriveFolderName = manualDriveFolderName,
+                    onChooseManualDrive = { if (!busy) manualDrivePicker.launch(null) },
                     onInstallRuntime = { if (!busy && runtimeArchiveReady) sdk.runtime.install() },
                     onChooseExecutable = ::registerExecutable,
                     onCancelExecutableChoice = {
@@ -271,6 +283,67 @@ class MainActivity : ComponentActivity() {
                 busy = false
                 progressLabel = ""
                 message = "Impor game gagal: ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+    }
+
+    private fun importManualDriveFolder(uri: Uri) {
+        if (busy) return
+        runCatching {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val source = DocumentFile.fromTreeUri(this, uri)
+        if (source == null || !source.isDirectory) {
+            message = "Folder untuk Drive Y: tidak dapat dibaca."
+            return
+        }
+
+        busy = true
+        progress = 0f
+        progressLabel = "Menyalin folder Drive Y:"
+        message = "Menyalin folder SAF ke penyimpanan aplikasi. Drive Y: memakai salinan lokal ini."
+        lifecycleScope.launch {
+            try {
+                val mountedDirectory = withContext(Dispatchers.IO) {
+                    val parent = File(filesDir, "manual-drives")
+                    parent.mkdirs()
+                    val staging = File(parent, "Y.pending")
+                    val destination = File(parent, "Y")
+                    staging.deleteRecursively()
+                    destination.deleteRecursively()
+                    val total = measureDocumentTree(source).coerceAtLeast(1L)
+                    var copied = 0L
+                    copyDocumentTree(source, staging) { delta ->
+                        copied += delta
+                        val value = (copied.toFloat() / total).coerceIn(0f, 1f)
+                        runOnUiThread {
+                            progress = value
+                            progressLabel = "Menyalin folder Drive Y:"
+                        }
+                    }
+                    check(staging.isDirectory) { "Salinan folder Drive Y: gagal dibuat" }
+                    check(staging.renameTo(destination)) { "Tidak dapat mengaktifkan salinan Drive Y:" }
+                    destination
+                }
+                getSharedPreferences(
+                    build.amphora.sdk.internal.container.PrefixDrives.MANUAL_DRIVE_PREFS,
+                    MODE_PRIVATE
+                ).edit()
+                    .putString(build.amphora.sdk.internal.container.PrefixDrives.MANUAL_DRIVE_Y_PATH, mountedDirectory.absolutePath)
+                    .putString("y_label", source.name ?: mountedDirectory.name)
+                    .commit()
+                manualDriveFolderName = source.name ?: mountedDirectory.name
+                busy = false
+                progress = 1f
+                progressLabel = "Drive Y: siap • salinan lokal"
+                message = "Drive Y: terdaftar. Perubahan pada folder sumber tidak disinkronkan otomatis; pilih ulang folder untuk memperbarui salinan."
+            } catch (error: Exception) {
+                busy = false
+                progressLabel = ""
+                message = "Pemasangan folder Drive Y: gagal: ${error.message ?: error.javaClass.simpleName}"
             }
         }
     }
@@ -666,6 +739,8 @@ private fun LauncherScreen(
     message: String,
     pendingExecutables: List<File>,
     pendingRoot: File?,
+    manualDriveFolderName: String,
+    onChooseManualDrive: () -> Unit,
     onAddGame: () -> Unit,
     onInstallRuntime: () -> Unit,
     onChooseExecutable: (File) -> Unit,
@@ -792,6 +867,34 @@ private fun LauncherScreen(
                         "Folder game akan disalin, lalu executable didaftarkan ke SDK Amphora.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Drive Wine manual · Y:", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Folder: $manualDriveFolderName",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Folder SAF disalin ke penyimpanan aplikasi. Ini bukan mount langsung; perubahan pada folder asal tidak otomatis ikut.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(onClick = onChooseManualDrive, enabled = !busy) {
+                            Icon(Icons.Default.Folder, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (manualDriveFolderName == "Belum dipilih") "Pilih folder Drive Y:" else "Ganti folder Drive Y:")
+                        }
+                    }
                 }
             }
             if (!runtimeReady) {
