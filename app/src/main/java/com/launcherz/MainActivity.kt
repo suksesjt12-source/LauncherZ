@@ -3,6 +3,9 @@ package com.launcherz
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import build.amphora.sdk.AmphoraSdk
 import build.amphora.sdk.engine.RuntimeState
@@ -36,8 +38,6 @@ import build.amphora.sdk.settings.SettingGroup
 import build.amphora.sdk.settings.SettingLevel
 import build.amphora.sdk.settings.SettingsCatalog
 import java.io.File
-import java.io.FileOutputStream
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private var message by mutableStateOf("Pilih folder game PC untuk mengimpornya.")
     private var pendingExecutables by mutableStateOf<List<File>>(emptyList())
     private var pendingGameRoot by mutableStateOf<File?>(null)
+    private var pendingFolderUri: Uri? = null
     private var settingsGame by mutableStateOf<Game?>(null)
     private var gameSettings by mutableStateOf<ResolvedSettings?>(null)
 
@@ -62,6 +63,18 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) importGameFolder(uri)
         }
+    private val storageAccessSettings =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            val uri = pendingFolderUri
+            if (Environment.isExternalStorageManager() && uri != null) {
+                pendingFolderUri = null
+                importGameFolder(uri)
+            } else if (uri != null) {
+                message = "Akses file belum diizinkan. Folder game belum ditambahkan."
+                pendingFolderUri = null
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -206,101 +219,81 @@ class MainActivity : ComponentActivity() {
 
     private fun importGameFolder(uri: Uri) {
         if (busy) return
-        try {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+        if (!Environment.isExternalStorageManager()) {
+            pendingFolderUri = uri
+            message = "Izinkan akses file agar runtime dapat membaca game langsung dari lokasi aslinya."
+            val intent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName")
             )
-        } catch (_: SecurityException) {
-            // The provider may not offer persistable access; the active import can still proceed.
+            runCatching { storageAccessSettings.launch(intent) }
+                .onFailure {
+                    storageAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
+            return
         }
 
-        val source = DocumentFile.fromTreeUri(this, uri)
-        if (source == null || !source.isDirectory) {
-            message = "Folder game tidak dapat dibaca."
+        val gameRoot = resolveLocalGameFolder(uri)
+        if (gameRoot == null || !gameRoot.isDirectory || !gameRoot.canRead()) {
+            message = "Folder ini tidak berada di penyimpanan lokal yang didukung atau tidak dapat dibaca. Pilih folder dari penyimpanan internal atau kartu SD."
             return
         }
 
         busy = true
         progress = 0f
-        progressLabel = "Menghitung isi folder game"
-        message = "Mengimpor game..."
+        progressLabel = "Memindai executable"
+        message = "Membaca daftar file game tanpa menyalin data..."
         lifecycleScope.launch {
             try {
-                val destination = withContext(Dispatchers.IO) {
-                    val gameRoot = File(filesDir, "games/${UUID.randomUUID()}")
-                    gameRoot.mkdirs()
-                    val total = measureDocumentTree(source).coerceAtLeast(1L)
-                    var copied = 0L
-                    copyDocumentTree(source, gameRoot) { delta ->
-                        copied += delta
-                        val value = (copied.toFloat() / total * 0.98f).coerceIn(0f, 0.98f)
-                        runOnUiThread {
-                            progress = value
-                            progressLabel = "Menyalin folder game"
-                        }
-                    }
-                    gameRoot
-                }
                 val executables = withContext(Dispatchers.IO) {
-                    destination.walkTopDown()
+                    gameRoot.walkTopDown()
+                        .onEnter { it.canRead() }
                         .filter { it.isFile && it.extension.equals("exe", ignoreCase = true) }
-                        .sortedBy { it.relativeTo(destination).path.lowercase() }
+                        .sortedBy { it.relativeTo(gameRoot).path.lowercase() }
                         .toList()
                 }
                 busy = false
                 progress = 1f
-                progressLabel = "Impor selesai"
+                progressLabel = "Pemindaian selesai"
                 if (executables.isEmpty()) {
-                    message = "Folder disalin, tetapi tidak ditemukan file .exe."
+                    message = "Tidak ditemukan file .exe di folder yang dipilih. Tidak ada file game yang disalin."
                     return@launch
                 }
-                pendingGameRoot = destination
+                pendingGameRoot = gameRoot
                 pendingExecutables = executables
-                message = "Pilih executable utama game yang akan didaftarkan."
+                message = "Pilih executable utama game. File tetap di lokasi aslinya."
             } catch (error: Exception) {
                 busy = false
                 progressLabel = ""
-                message = "Impor game gagal: ${error.message ?: error.javaClass.simpleName}"
+                message = "Pemindaian game gagal: ${error.message ?: error.javaClass.simpleName}"
             }
         }
     }
 
-    private fun measureDocumentTree(document: DocumentFile): Long {
-        if (document.isFile) return document.length().coerceAtLeast(0L)
-        return document.listFiles().sumOf(::measureDocumentTree)
-    }
+    private fun resolveLocalGameFolder(treeUri: Uri): File? {
+        if (treeUri.authority != "com.android.externalstorage.documents" ||
+            !DocumentsContract.isTreeUri(treeUri)
+        ) return null
 
-    private fun copyDocumentTree(
-        source: DocumentFile,
-        destination: File,
-        onBytesCopied: (Long) -> Unit
-    ) {
-        if (source.isDirectory) {
-            destination.mkdirs()
-            source.listFiles().forEach { child ->
-                val safeName = safeFileName(child.name ?: "item")
-                copyDocumentTree(child, File(destination, safeName), onBytesCopied)
-            }
+        val documentId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return null
+        val separator = documentId.indexOf(':')
+        if (separator <= 0) return null
+        val volumeId = documentId.substring(0, separator)
+        val relativePath = documentId.substring(separator + 1)
+        val volumeRoot = if (volumeId.equals("primary", ignoreCase = true)) {
+            Environment.getExternalStorageDirectory()
         } else {
-            destination.parentFile?.mkdirs()
-            contentResolver.openInputStream(source.uri)?.use { input ->
-                FileOutputStream(destination).use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        onBytesCopied(count.toLong())
-                    }
-                }
-            } ?: error("Tidak dapat membaca ${source.name ?: "file"}")
+            File("/storage", volumeId)
         }
-    }
-
-    private fun safeFileName(name: String): String {
-        val clean = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
-        return clean.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "item"
+        return runCatching {
+            val canonicalRoot = volumeRoot.canonicalFile
+            val selected = File(canonicalRoot, relativePath).canonicalFile
+            val rootPrefix = canonicalRoot.path.trimEnd(File.separatorChar) + File.separator
+            require(selected.path == canonicalRoot.path || selected.path.startsWith(rootPrefix)) {
+                "Folder path escapes its storage volume"
+            }
+            selected
+        }.getOrNull()
     }
 
     private fun registerExecutable(executable: File) {
@@ -313,7 +306,7 @@ class MainActivity : ComponentActivity() {
         message = "Menambahkan game..."
         lifecycleScope.launch {
             when (val result = sdk.library.add(executable, rootDir = root, title = root.name)) {
-                is AddResult.Added -> message = "Game '${result.game.title}' berhasil diimpor."
+                is AddResult.Added -> message = "Game '${result.game.title}' berhasil ditambahkan. File asli tidak dipindahkan."
                 is AddResult.AlreadyAdded -> message = "Game '${result.game.title}' sudah ada di pustaka."
                 is AddResult.Rejected -> message = "Game tidak dapat didaftarkan: ${result.reason}"
             }
@@ -346,6 +339,10 @@ class MainActivity : ComponentActivity() {
     private fun playGame(game: Game) {
         if (busy || runtimeState !is RuntimeState.Ready) {
             message = "Tunggu sampai runtime siap sebelum menjalankan game."
+            return
+        }
+        if (!Environment.isExternalStorageManager()) {
+            message = "Izin akses file dicabut. Aktifkan kembali Akses semua file untuk menjalankan game dari lokasi aslinya."
             return
         }
         busy = true
@@ -680,18 +677,17 @@ private fun LauncherScreen(
             }
             if (runtimeReady && (
                     busy ||
-                    progressLabel.startsWith("Menghitung") ||
-                    progressLabel.startsWith("Menyalin") ||
-                    progressLabel.startsWith("Impor") ||
-                    progressLabel.startsWith("Mendaftarkan") ||
+                    progressLabel.startsWith("Memindai") ||
+                    progressLabel.startsWith("Pemindaian") ||
+                    progressLabel.startsWith("Menambahkan") ||
                     progressLabel.startsWith("Pendaftaran")
                 )
             ) {
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Impor game", style = MaterialTheme.typography.titleMedium)
-                            if (busy && progressLabel.startsWith("Mendaftarkan")) {
+                            Text("Menambahkan game", style = MaterialTheme.typography.titleMedium)
+                            if (busy && progressLabel.startsWith("Menambahkan")) {
                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             } else {
                                 LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
