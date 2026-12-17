@@ -42,7 +42,7 @@ jobs:
       - name: Checkout requested Amphora SDK test ref
         env:
           SDK_REF: ${{ inputs.sdk_ref || 'perf/disable-fossilize-recording' }}
-          EXPECTED_SDK_COMMIT: 96d9d29222c26c63dc9e8aaea27feb7e8e78b1e2
+          EXPECTED_SDK_COMMIT: f28058eba8c70b672b98027c35e313e5f16d7e9b
         run: |
           set -euo pipefail
           git -C amphora-sdk fetch origin "$SDK_REF"
