@@ -57,6 +57,8 @@ class MainActivity : ComponentActivity() {
     private var pendingGameRoot by mutableStateOf<File?>(null)
     private var settingsGame by mutableStateOf<Game?>(null)
     private var gameSettings by mutableStateOf<ResolvedSettings?>(null)
+    private var globalSettings by mutableStateOf<ResolvedSettings?>(null)
+    private var showGlobalSettings by mutableStateOf(false)
 
     private val gameFolderPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -180,8 +182,16 @@ class MainActivity : ComponentActivity() {
                     onPlay = ::playGame,
                     settingsGame = settingsGame,
                     gameSettings = gameSettings,
+                    globalSettings = globalSettings,
+                    showGlobalSettings = showGlobalSettings,
+                    onOpenGlobalSettings = ::openGlobalSettings,
+                    onCloseGlobalSettings = {
+                        showGlobalSettings = false
+                        globalSettings = null
+                    },
                     onOpenSettings = ::openGameSettings,
                     onChangeSetting = ::changeGameSetting,
+                    onChangeGlobalSetting = ::changeGlobalSetting,
                     onCloseSettings = {
                         settingsGame = null
                         gameSettings = null
@@ -343,6 +353,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openGlobalSettings() {
+        showGlobalSettings = true
+        globalSettings = null
+        lifecycleScope.launch {
+            globalSettings = sdk.settings.global().first()
+        }
+    }
+
+    private fun changeGlobalSetting(id: String, value: String) {
+        lifecycleScope.launch {
+            val error = sdk.settings.setGlobal(id, value)
+            if (error != null) {
+                message = error
+            } else {
+                globalSettings = sdk.settings.global().first()
+            }
+        }
+    }
+
     private fun playGame(game: Game) {
         if (busy || runtimeState !is RuntimeState.Ready) {
             message = "Pasang dan verifikasi runtime Amphora sebelum menjalankan game."
@@ -364,8 +393,9 @@ class MainActivity : ComponentActivity() {
 
 
 @Composable
-private fun GameSettingsDialog(
-    game: Game,
+private fun RuntimeSettingsDialog(
+    title: String,
+    globalOnly: Boolean,
     settings: ResolvedSettings,
     onChange: (String, String) -> Unit,
     onDismiss: () -> Unit
@@ -374,7 +404,7 @@ private fun GameSettingsDialog(
     val groups = SettingGroup.entries
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pengaturan game · ${game.title}") },
+        title = { Text(title) },
         text = {
             LazyColumn(
                 modifier = Modifier.heightIn(max = 540.dp),
@@ -382,9 +412,7 @@ private fun GameSettingsDialog(
             ) {
                 groups.forEach { group ->
                     val specs = SettingsCatalog.all.filter {
-                        it.group == group &&
-                            it.scope.game &&
-                            it.level != SettingLevel.Developer
+                        it.group == group && if (globalOnly) it.scope.global else it.scope.game
                     }
                     if (specs.isNotEmpty()) {
                         item(key = "group_${group.name}") {
@@ -400,6 +428,13 @@ private fun GameSettingsDialog(
                             } ?: true
                             if (visible) {
                                 item(key = spec.id) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            spec.level.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                     when (val type = spec.type) {
                                         is SettingType.Choice -> SettingChoiceRow(
                                             title = spec.doc.title(context),
@@ -561,10 +596,34 @@ private fun LauncherScreen(
     onPlay: (Game) -> Unit,
     settingsGame: Game?,
     gameSettings: ResolvedSettings?,
+    globalSettings: ResolvedSettings?,
+    showGlobalSettings: Boolean,
+    onOpenGlobalSettings: () -> Unit,
+    onCloseGlobalSettings: () -> Unit,
     onOpenSettings: (Game) -> Unit,
     onChangeSetting: (String, String) -> Unit,
+    onChangeGlobalSetting: (String, String) -> Unit,
     onCloseSettings: () -> Unit
 ) {
+    if (showGlobalSettings) {
+        if (globalSettings == null) {
+            AlertDialog(
+                onDismissRequest = onCloseGlobalSettings,
+                title = { Text("Pengaturan Runtime Global") },
+                text = { CircularProgressIndicator() },
+                confirmButton = { TextButton(onClick = onCloseGlobalSettings) { Text("Tutup") } }
+            )
+        } else {
+            RuntimeSettingsDialog(
+                title = "Pengaturan Runtime Global",
+                globalOnly = true,
+                settings = globalSettings,
+                onChange = onChangeGlobalSetting,
+                onDismiss = onCloseGlobalSettings
+            )
+        }
+    }
+
     if (settingsGame != null) {
         if (gameSettings == null) {
             AlertDialog(
@@ -574,8 +633,9 @@ private fun LauncherScreen(
                 confirmButton = { TextButton(onClick = onCloseSettings) { Text("Tutup") } }
             )
         } else {
-            GameSettingsDialog(
-                game = settingsGame,
+            RuntimeSettingsDialog(
+                title = "Pengaturan game · ${settingsGame.title}",
+                globalOnly = false,
                 settings = gameSettings,
                 onChange = onChangeSetting,
                 onDismiss = onCloseSettings
@@ -623,7 +683,12 @@ private fun LauncherScreen(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
+                actions = {
+                IconButton(onClick = onOpenGlobalSettings) {
+                    Icon(Icons.Default.Settings, contentDescription = "Pengaturan runtime global")
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 )
             )
