@@ -25,6 +25,22 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Checkout test Amphora SDK for PR
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          git -C amphora-sdk fetch origin test/owned-borderless-runtime
+          git -C amphora-sdk checkout --detach FETCH_HEAD
+          echo "PR SDK commit: $(git -C amphora-sdk rev-parse HEAD)"
+
+      - name: Checkout test Amphora SDK for PR
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          git -C amphora-sdk fetch origin test/owned-borderless-runtime
+          git -C amphora-sdk checkout --detach FETCH_HEAD
+          echo "PR SDK commit: $(git -C amphora-sdk rev-parse HEAD)"
+
       - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
@@ -87,6 +103,7 @@ jobs:
           SHA="${META[2]}"
           SIZE="${META[3]}"
           mkdir -p app/src/main/assets/amphora
+          cp "$RECIPE" app/src/main/assets/amphora/recipe.json
           ARCHIVE="app/src/main/assets/amphora/$NAME.tar.xz"
           curl --fail --location --retry 4 --retry-all-errors "$URL" --output "$ARCHIVE"
           echo "$SHA  $ARCHIVE" | sha256sum --check -
