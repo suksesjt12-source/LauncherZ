@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
         busy = true
         progress = 0f
         progressLabel = "Menghitung isi folder game"
-        message = "Menyalin folder game ke penyimpanan aplikasi agar dapat dipakai SDK Amphora."
+        message = "Mengimpor game..."
         lifecycleScope.launch {
             try {
                 val destination = withContext(Dispatchers.IO) {
@@ -309,8 +309,8 @@ class MainActivity : ComponentActivity() {
         pendingGameRoot = null
         busy = true
         progress = 0f
-        progressLabel = "Mendaftarkan game ke Amphora"
-        message = "Mendaftarkan game ke Amphora..."
+        progressLabel = "Menambahkan game"
+        message = "Menambahkan game..."
         lifecycleScope.launch {
             when (val result = sdk.library.add(executable, rootDir = root, title = root.name)) {
                 is AddResult.Added -> message = "Game '${result.game.title}' berhasil diimpor."
@@ -345,7 +345,7 @@ class MainActivity : ComponentActivity() {
 
     private fun playGame(game: Game) {
         if (busy || runtimeState !is RuntimeState.Ready) {
-            message = "Pasang dan verifikasi runtime Amphora sebelum menjalankan game."
+            message = "Tunggu sampai runtime siap sebelum menjalankan game."
             return
         }
         busy = true
@@ -390,8 +390,6 @@ private fun GameSettingsDialog(
                         item(key = "group_${group.name}") {
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(group.title, style = MaterialTheme.typography.titleMedium)
-                                Text(group.summary, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         specs.forEach { spec ->
@@ -429,13 +427,6 @@ private fun GameSettingsDialog(
                             }
                         }
                     }
-                }
-                item {
-                    Text(
-                        "Opsi yang memerlukan komponen runtime tertentu hanya berfungsi jika komponen tersebut tersedia.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         },
