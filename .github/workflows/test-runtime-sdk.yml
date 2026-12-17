@@ -38,7 +38,7 @@ jobs:
       - name: Checkout requested Amphora SDK test ref
         env:
           SDK_REF: ${{ inputs.sdk_ref || 'test/owned-borderless-runtime' }}
-          EXPECTED_SDK_COMMIT: 3dd7fa1c586c98bb810f22cb06ad306dc73c1d2e
+          EXPECTED_SDK_COMMIT: 395c453cf06a6eb39d9aee8c6bb92d14b52893a7
         run: |
           set -euo pipefail
           git -C amphora-sdk fetch origin "$SDK_REF"
