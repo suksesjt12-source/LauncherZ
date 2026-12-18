@@ -9,7 +9,7 @@ test -s "$SDK_RECIPE"
 : "${GH_TOKEN:?GH_TOKEN is required to read Amphora Engine releases}"
 # Pin the exact PR-tested runtime. Do not silently bundle an older "latest"
 # production release while this runtime is still a test prerelease.
-ENGINE_RUNTIME_TAG="test-amphora-wine-11.0-2bd2a4a61806-wp-android-fsync-probe1-fex-727948a-gfx-3e68899e"
+ENGINE_RUNTIME_TAG="test-amphora-wine-11.0-5ac922573f6b-wp-android-fsync-probe1-fex-727948a-gfx-3e68899e"
 gh api "repos/suksesjt12-source/amphora-engine/releases/tags/$ENGINE_RUNTIME_TAG" > "$ARCHIVE_DIR/release.json"
 
 readarray -t META < <(python3 - "$ARCHIVE_DIR/release.json" <<'PY'
