@@ -9,7 +9,7 @@ test -s "$SDK_RECIPE"
 : "${GH_TOKEN:?GH_TOKEN is required to read Amphora Engine releases}"
 # Pin the exact PR-tested runtime. Do not silently bundle an older "latest"
 # production release while this runtime is still a test prerelease.
-ENGINE_RUNTIME_TAG="test-amphora-wine-11.0-4c6805d157db-wp-android-fsync-probe1-fex-727948a-gfx-3e68899e"
+ENGINE_RUNTIME_TAG="test-amphora-wine-11.0-5ac922573f6b-wp-android-fsync-probe1-fex-727948a-gfx-3e68899e"
 gh api "repos/suksesjt12-source/amphora-engine/releases/tags/$ENGINE_RUNTIME_TAG" > "$ARCHIVE_DIR/release.json"
 
 readarray -t META < <(python3 - "$ARCHIVE_DIR/release.json" <<'PY'
@@ -44,7 +44,7 @@ MANIFEST_PATH="$(grep -E '(^|/)amphora-runtime\.json$' "$ARCHIVE_DIR/files.txt" 
 tar -xJOf "$ARCHIVE" "$MANIFEST_PATH" > "$ARCHIVE_DIR/runtime-manifest.json"
 grep -Eq '(^|/)libvulkan_wrapper\.so$' "$ARCHIVE_DIR/files.txt"
 
-python3 - "$SDK_RECIPE" "$ARCHIVE_DIR/runtime-manifest.json" "$OUT_DIR/recipe.json" "$NAME" "$URL" "$SHA" "$ACTUAL_SIZE" "$TAG" "4c6805d157db094e9fb835e673e526a5dd0ad2bc" <<'PY'
+python3 - "$SDK_RECIPE" "$ARCHIVE_DIR/runtime-manifest.json" "$OUT_DIR/recipe.json" "$NAME" "$URL" "$SHA" "$ACTUAL_SIZE" "$TAG" "5ac922573f6bf5a63bce6d0d00d57e6bf882588f" <<'PY'
 import json, sys
 recipe_path, manifest_path, output_path, name, url, sha, size, tag, expected_wine_commit = sys.argv[1:]
 recipe = json.load(open(recipe_path, encoding="utf-8"))
@@ -55,7 +55,7 @@ if manifest.get("name") != name:
     raise SystemExit("Release archive name does not match its runtime manifest")
 wine_commit = (manifest.get("wine") or {}).get("commit")
 if wine_commit != expected_wine_commit:
-    raise SystemExit(f"Runtime Wine commit {wine_commit!r} does not match Event Bridge ABI commit {expected_wine_commit}")
+    raise SystemExit(f"Runtime Wine commit {wine_commit!r} does not match the original Native HID runtime commit {expected_wine_commit}")
 mesa = manifest.get("mesa") or {}
 wrapper = mesa.get("vulkanWrapper")
 if not wrapper or not wrapper.endswith("libvulkan_wrapper.so"):
