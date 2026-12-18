@@ -10,6 +10,9 @@ import android.opengl.GLES20
 import android.os.Build
 import android.view.Display
 import java.util.Locale
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 
 /** Read-only Android hardware snapshot. Does not change driver selection or device performance policy. */
 internal data class DeviceCapabilities(
@@ -58,7 +61,7 @@ internal data class DeviceCapabilities(
             return DeviceCapabilities(
                 manufacturer = Build.MANUFACTURER,
                 model = Build.MODEL,
-                soc = Build.SOC_MODEL.takeUnless { it == Build.UNKNOWN },
+                soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL.takeUnless { it == Build.UNKNOWN } else null,
                 gpuRenderer = renderer,
                 glVersion = glVersion,
                 vulkanLevel = level,
