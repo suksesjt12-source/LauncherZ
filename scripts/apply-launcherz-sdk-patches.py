@@ -30,7 +30,7 @@ SETTING = """    add(
                 summary = "Select how Android presents rendered game frames.",
                 summaryRes = R.string.amphora_set_present_mode_summary,
                 rationale =
-                "Application preserves the game's requested mode. FIFO presents frames in order and may wait " +
+                "Application preserves the mode requested by the game. FIFO presents frames in order and may wait " +
                     "for display refresh. Mailbox favors the newest completed frame and may discard older " +
                     "queued frames. Actual behavior depends on the Android display path and driver.",
                 rationaleRes = R.string.amphora_set_present_mode_rationale,
@@ -46,7 +46,7 @@ SETTING = """    add(
 
 EN_ADDITIONS = [
     '<string name="amphora_set_present_mode_summary">Select how Android presents rendered game frames.</string>',
-    '<string name="amphora_set_present_mode_rationale">Application preserves the game\'s requested mode. FIFO presents frames in order and may wait for display refresh. Mailbox favors the newest completed frame and may discard older queued frames. Actual behavior depends on the Android display path and driver.</string>',
+    '<string name="amphora_set_present_mode_rationale">Application preserves the mode requested by the game. FIFO presents frames in order and may wait for display refresh. Mailbox favors the newest completed frame and may discard older queued frames. Actual behavior depends on the Android display path and driver.</string>',
 ]
 
 
