@@ -30,6 +30,7 @@ import build.amphora.sdk.AmphoraSdk
 import build.amphora.sdk.engine.RuntimeState
 import build.amphora.sdk.library.AddResult
 import build.amphora.sdk.library.Game
+import build.amphora.sdk.session.LaunchExtras
 import build.amphora.sdk.session.LaunchResult
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.settings.ResolvedSettings
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
     private var pendingFolderUri: Uri? = null
     private var settingsGame by mutableStateOf<Game?>(null)
     private var gameSettings by mutableStateOf<ResolvedSettings?>(null)
+    private var presentMode by mutableStateOf("mailbox")
 
     private val gameFolderPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -194,8 +196,10 @@ class MainActivity : ComponentActivity() {
                     onPlay = ::playGame,
                     settingsGame = settingsGame,
                     gameSettings = gameSettings,
+                    presentMode = presentMode,
                     onOpenSettings = ::openGameSettings,
                     onChangeSetting = ::changeGameSetting,
+                    onChangePresentMode = ::changePresentMode,
                     onCloseSettings = {
                         settingsGame = null
                         gameSettings = null
@@ -319,10 +323,21 @@ class MainActivity : ComponentActivity() {
 
     private fun openGameSettings(game: Game) {
         settingsGame = game
+        presentMode = getSharedPreferences("launcherz", MODE_PRIVATE)
+            .getString("present_mode_${game.id}", "mailbox") ?: "mailbox"
         gameSettings = null
         lifecycleScope.launch {
             gameSettings = sdk.settings.game(game).first()
         }
+    }
+
+    private fun changePresentMode(value: String) {
+        if (value !in setOf("fifo", "mailbox")) return
+        val game = settingsGame ?: return
+        presentMode = value
+        getSharedPreferences("launcherz", MODE_PRIVATE).edit()
+            .putString("present_mode_${game.id}", value)
+            .apply()
     }
 
     private fun changeGameSetting(id: String, value: String) {
@@ -349,7 +364,12 @@ class MainActivity : ComponentActivity() {
         busy = true
         message = "Menyiapkan sesi game..."
         lifecycleScope.launch {
-            when (val result = sdk.sessions.launch(LaunchTarget.Play(game))) {
+            val selectedPresentMode = getSharedPreferences("launcherz", MODE_PRIVATE)
+                .getString("present_mode_${game.id}", "mailbox") ?: "mailbox"
+            when (val result = sdk.sessions.launch(
+                LaunchTarget.Play(game),
+                extras = LaunchExtras(env = mapOf("WINE_ANDROID_PRESENT_MODE" to selectedPresentMode))
+            )) {
                 is LaunchResult.Started -> message = "Sesi '${game.title}' berhasil dimulai."
                 is LaunchResult.Busy -> message = "Masih ada sesi game yang berjalan."
                 LaunchResult.RuntimeNotReady -> message = "Runtime belum siap."
@@ -365,7 +385,9 @@ class MainActivity : ComponentActivity() {
 private fun GameSettingsDialog(
     game: Game,
     settings: ResolvedSettings,
+    presentMode: String,
     onChange: (String, String) -> Unit,
+    onChangePresentMode: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -378,6 +400,9 @@ private fun GameSettingsDialog(
                 modifier = Modifier.heightIn(max = 540.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                item(key = "launcherz_present_mode") {
+                    PresentModeRow(value = presentMode, onSelected = onChangePresentMode)
+                }
                 groups.forEach { group ->
                     val specs = SettingsCatalog.all.filter {
                         it.group == group &&
@@ -430,6 +455,38 @@ private fun GameSettingsDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Selesai") } }
     )
+}
+
+@Composable
+private fun PresentModeRow(
+    value: String,
+    onSelected: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Vulkan Present Mode", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "Mailbox mengutamakan frame terbaru dengan antrean lebih pendek. FIFO adalah mode kompatibilitas.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (value == "mailbox") "Mailbox" else "FIFO", modifier = Modifier.weight(1f))
+                Icon(Icons.Default.Settings, contentDescription = null)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(
+                    text = { Text("Mailbox") },
+                    onClick = { expanded = false; onSelected("mailbox") }
+                )
+                DropdownMenuItem(
+                    text = { Text("FIFO") },
+                    onClick = { expanded = false; onSelected("fifo") }
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -550,8 +607,10 @@ private fun LauncherScreen(
     onPlay: (Game) -> Unit,
     settingsGame: Game?,
     gameSettings: ResolvedSettings?,
+    presentMode: String,
     onOpenSettings: (Game) -> Unit,
     onChangeSetting: (String, String) -> Unit,
+    onChangePresentMode: (String) -> Unit,
     onCloseSettings: () -> Unit
 ) {
     if (settingsGame != null) {
@@ -566,7 +625,9 @@ private fun LauncherScreen(
             GameSettingsDialog(
                 game = settingsGame,
                 settings = gameSettings,
+                presentMode = presentMode,
                 onChange = onChangeSetting,
+                onChangePresentMode = onChangePresentMode,
                 onDismiss = onCloseSettings
             )
         }
