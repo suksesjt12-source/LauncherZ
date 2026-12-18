@@ -37,7 +37,7 @@ The SDK remains a reusable code module internally; it is not a separate app. Lau
 
 ## Validation
 
-LauncherZ CI validates the embedded Amphora SDK source (Spotless, SDK lint and SDK unit tests) before compiling the LauncherZ APK. A successful APK build does not prove that every Windows game launches or that the graphics stack works on every device. The current Amphora engine README documents device validation primarily on Adreno GPUs; Mali support and performance on the Infinix Hot 50 4G still require explicit runtime/device validation.
+LauncherZ CI validates the embedded Amphora SDK source (Spotless, SDK lint and SDK unit tests) before compiling the LauncherZ APK. A successful APK build verifies packaging and runtime integrity, not game compatibility or GPU performance. Mali-specific behavior still requires device validation on the Infinix Hot 50 4G (Mali-G57 MC2).
 
 ## Build
 

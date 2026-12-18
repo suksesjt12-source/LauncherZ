@@ -25,6 +25,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Apply LauncherZ-owned SDK integration patch
+        run: python3 scripts/apply-launcherz-sdk-patches.py
+
       - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
@@ -50,6 +53,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Apply LauncherZ-owned SDK integration patch
+        run: python3 scripts/apply-launcherz-sdk-patches.py
+
       - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
@@ -66,33 +72,12 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --channel=3 "platforms;android-37.2" "platform-tools"
+          "$SDKMANAGER" --channel=3 "platforms;android-37.2" "platform-tools" "ndk;28.2.13676358" "cmake;3.22.1"
 
-      - name: Bundle pinned Amphora runtime into APK
-        run: |
-          set -euo pipefail
-          RECIPE="amphora-sdk/sdk/src/main/assets/amphora/recipe.json"
-          test -s "$RECIPE"
-          readarray -t META < <(python3 - "$RECIPE" <<'PY'
-          import json, sys
-          r=json.load(open(sys.argv[1], encoding="utf-8"))["runtime"]
-          print(r["name"])
-          print(r["url"])
-          print(r["sha256"])
-          print(r["size"])
-          PY
-          )
-          NAME="${META[0]}"
-          URL="${META[1]}"
-          SHA="${META[2]}"
-          SIZE="${META[3]}"
-          mkdir -p app/src/main/assets/amphora
-          ARCHIVE="app/src/main/assets/amphora/$NAME.tar.xz"
-          curl --fail --location --retry 4 --retry-all-errors "$URL" --output "$ARCHIVE"
-          echo "$SHA  $ARCHIVE" | sha256sum --check -
-          ACTUAL_SIZE="$(stat -c '%s' "$ARCHIVE")"
-          test "$ACTUAL_SIZE" = "$SIZE"
-          echo "Bundled runtime: $NAME ($ACTUAL_SIZE bytes; SHA-256 verified)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Bundle latest verified Amphora Engine runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/bundle-engine-runtime.sh
 
       - name: Configure stable release signing (optional repository secrets)
         env:
@@ -113,6 +98,34 @@ jobs:
           LAUNCHERZ_KEY_ALIAS: ${{ secrets.LAUNCHERZ_KEY_ALIAS }}
           LAUNCHERZ_KEY_PASSWORD: ${{ secrets.LAUNCHERZ_KEY_PASSWORD }}
         run: gradle --parallel --build-cache --configuration-cache --console=plain :app:assembleRelease
+
+      - name: Verify bundled runtime and APK signature
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          python3 - "$APK" app/src/main/assets/amphora/recipe.json <<'PY'
+          import hashlib, json, sys, zipfile
+          apk, recipe_path = sys.argv[1:]
+          recipe = json.load(open(recipe_path, encoding="utf-8"))
+          name = recipe["runtime"]["name"]
+          expected = recipe["runtime"]["sha256"]
+          with zipfile.ZipFile(apk) as z:
+              assets = set(z.namelist())
+              archive_path = f"assets/amphora/{name}.tar.xz"
+              if archive_path not in assets or "assets/amphora/recipe.json" not in assets:
+                  raise SystemExit("APK is missing the runtime archive or LauncherZ recipe override")
+              actual = hashlib.sha256(z.read(archive_path)).hexdigest()
+              if actual != expected:
+                  raise SystemExit("Bundled runtime SHA-256 does not match the recipe")
+              embedded = json.loads(z.read("assets/amphora/recipe.json"))
+              if embedded["runtime"]["name"] != name:
+                  raise SystemExit("SDK-visible recipe does not select the bundled runtime")
+          print(f"Verified APK runtime: {name} ({expected})")
+          PY
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
 
       - name: Report APK size
         run: |
