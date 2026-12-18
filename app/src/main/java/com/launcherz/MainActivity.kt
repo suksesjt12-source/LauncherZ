@@ -62,6 +62,8 @@ class MainActivity : ComponentActivity() {
     private var gameSettings by mutableStateOf<ResolvedSettings?>(null)
     private var presentMode by mutableStateOf("application")
     private var deviceCapabilities by mutableStateOf<DeviceCapabilities?>(null)
+    private var vulkanExtensions by mutableStateOf<VulkanExtensionSnapshot?>(null)
+    private var hiddenVulkanExtensions by mutableStateOf<Set<String>>(emptySet())
 
     private val gameFolderPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -186,6 +188,8 @@ class MainActivity : ComponentActivity() {
                     busy = busy,
                     message = message,
                     deviceCapabilities = deviceCapabilities,
+                    vulkanExtensions = vulkanExtensions,
+                    hiddenVulkanExtensions = hiddenVulkanExtensions,
                     pendingExecutables = pendingExecutables,
                     pendingRoot = pendingGameRoot,
                     onAddGame = { if (!busy) gameFolderPicker.launch(null) },
@@ -202,6 +206,7 @@ class MainActivity : ComponentActivity() {
                     onOpenSettings = ::openGameSettings,
                     onChangeSetting = ::changeGameSetting,
                     onChangePresentMode = ::changePresentMode,
+                    onChangeHiddenVulkanExtensions = ::changeHiddenVulkanExtensions,
                     onCloseSettings = {
                         settingsGame = null
                         gameSettings = null
@@ -214,9 +219,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch {
-            deviceCapabilities = withContext(Dispatchers.IO) {
-                DeviceCapabilities.probe(applicationContext)
+            val result = withContext(Dispatchers.IO) {
+                DeviceCapabilities.probe(applicationContext) to VulkanExtensionSnapshot.read()
             }
+            deviceCapabilities = result.first
+            vulkanExtensions = result.second
         }
     }
 
@@ -336,6 +343,8 @@ class MainActivity : ComponentActivity() {
         settingsGame = game
         presentMode = getSharedPreferences("launcherz", MODE_PRIVATE)
             .getString("present_mode_${game.id}", "application") ?: "application"
+        hiddenVulkanExtensions = getSharedPreferences("launcherz", MODE_PRIVATE)
+            .getStringSet("hidden_vulkan_extensions_${game.id}", emptySet())?.toSet().orEmpty()
         gameSettings = null
         lifecycleScope.launch {
             gameSettings = sdk.settings.game(game).first()
@@ -348,6 +357,14 @@ class MainActivity : ComponentActivity() {
         presentMode = value
         getSharedPreferences("launcherz", MODE_PRIVATE).edit()
             .putString("present_mode_${game.id}", value)
+            .apply()
+    }
+
+    private fun changeHiddenVulkanExtensions(value: Set<String>) {
+        val game = settingsGame ?: return
+        hiddenVulkanExtensions = value
+        getSharedPreferences("launcherz", MODE_PRIVATE).edit()
+            .putStringSet("hidden_vulkan_extensions_${game.id}", value.toSet())
             .apply()
     }
 
@@ -377,11 +394,18 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val selectedPresentMode = getSharedPreferences("launcherz", MODE_PRIVATE)
                 .getString("present_mode_${game.id}", "application") ?: "application"
-            val launchExtras = if (selectedPresentMode == "application") {
-                LaunchExtras()
-            } else {
-                LaunchExtras(env = mapOf("WINE_ANDROID_PRESENT_MODE" to selectedPresentMode))
+            val launchEnv = buildMap {
+                if (selectedPresentMode != "application") {
+                    put("WINE_ANDROID_PRESENT_MODE", selectedPresentMode)
+                }
+                val hidden = getSharedPreferences("launcherz", MODE_PRIVATE)
+                    .getStringSet("hidden_vulkan_extensions_${game.id}", emptySet())
+                    .orEmpty()
+                if (hidden.isNotEmpty()) {
+                    put("WRAPPER_EXTENSION_BLACKLIST", hidden.sorted().joinToString(","))
+                }
             }
+            val launchExtras = LaunchExtras(env = launchEnv)
             when (val result = sdk.sessions.launch(
                 LaunchTarget.Play(game),
                 extras = launchExtras
