@@ -74,31 +74,10 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --channel=3 "platforms;android-37.2" "platform-tools"
 
-      - name: Bundle pinned Amphora runtime into APK
-        run: |
-          set -euo pipefail
-          RECIPE="amphora-sdk/sdk/src/main/assets/amphora/recipe.json"
-          test -s "$RECIPE"
-          readarray -t META < <(python3 - "$RECIPE" <<'PY'
-          import json, sys
-          r=json.load(open(sys.argv[1], encoding="utf-8"))["runtime"]
-          print(r["name"])
-          print(r["url"])
-          print(r["sha256"])
-          print(r["size"])
-          PY
-          )
-          NAME="${META[0]}"
-          URL="${META[1]}"
-          SHA="${META[2]}"
-          SIZE="${META[3]}"
-          mkdir -p app/src/main/assets/amphora
-          ARCHIVE="app/src/main/assets/amphora/$NAME.tar.xz"
-          curl --fail --location --retry 4 --retry-all-errors "$URL" --output "$ARCHIVE"
-          echo "$SHA  $ARCHIVE" | sha256sum --check -
-          ACTUAL_SIZE="$(stat -c '%s' "$ARCHIVE")"
-          test "$ACTUAL_SIZE" = "$SIZE"
-          echo "Bundled runtime: $NAME ($ACTUAL_SIZE bytes; SHA-256 verified)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Bundle latest verified Amphora Engine runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/bundle-engine-runtime.sh
 
       - name: Configure stable release signing (optional repository secrets)
         env:
