@@ -29,7 +29,7 @@ internal data class DeviceCapabilities(
         fun probe(context: Context): DeviceCapabilities {
             val (renderer, glVersion) = probeEgl()
             val gpu = renderer.orEmpty()
-            val adreno = Regex("""Adreno\\D*(\\d{3})""", RegexOption.IGNORE_CASE)
+            val adreno = Regex("""Adreno\D*(\d{3})""", RegexOption.IGNORE_CASE)
                 .find(gpu)?.groupValues?.getOrNull(1)?.toIntOrNull()
             val route = if (adreno != null && adreno in 700..899) {
                 "Mesa Turnip"
@@ -119,5 +119,77 @@ internal data class DeviceCapabilities(
 
         fun formatRam(bytes: Long): String =
             String.format(Locale.ROOT, "%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+    }
+}
+
+
+@androidx.compose.runtime.Composable
+internal fun DeviceCapabilitiesCard(info: DeviceCapabilities?) {
+    androidx.compose.material3.Card(
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface
+        ),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+    ) {
+        androidx.compose.foundation.layout.Column(
+            modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp)
+        ) {
+            androidx.compose.material3.Text(
+                "Perangkat & GPU",
+                style = androidx.compose.material3.MaterialTheme.typography.titleMedium
+            )
+            if (info == null) {
+                androidx.compose.material3.Text(
+                    "Mendeteksi kemampuan perangkat...",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                val gpuName = info.gpuRenderer ?: "GPU tidak terdeteksi melalui EGL"
+                val refresh = info.currentRefreshRate?.let { String.format(Locale.ROOT, "%.1f Hz", it) } ?: "Tidak tersedia"
+                val modes = info.supportedRefreshRates.joinToString(" / ") {
+                    String.format(Locale.ROOT, "%.0f Hz", it)
+                }.ifBlank { "Tidak tersedia" }
+                androidx.compose.material3.Text(
+                    "${info.manufacturer} ${info.model}" + (info.soc?.let { " · $it" } ?: ""),
+                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium
+                )
+                androidx.compose.material3.Text(
+                    "GPU: $gpuName",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+                )
+                androidx.compose.material3.Text(
+                    "Backend otomatis: ${info.backendRoute}",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+                )
+                androidx.compose.material3.Text(
+                    "RAM: ${DeviceCapabilities.formatRam(info.totalRamBytes)} · Layar: $refresh",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+                )
+                androidx.compose.material3.Text(
+                    "Mode layar: $modes",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+                )
+                val vulkan = when {
+                    info.vulkanLevel != null && info.vulkanVersion != null ->
+                        "Vulkan hardware level ${info.vulkanLevel} · version code ${info.vulkanVersion}"
+                    info.vulkanLevel != null -> "Vulkan hardware level ${info.vulkanLevel}"
+                    else -> "Fitur Vulkan tidak dilaporkan PackageManager"
+                }
+                androidx.compose.material3.Text(
+                    vulkan,
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                info.glVersion?.let {
+                    androidx.compose.material3.Text(
+                        "OpenGL ES: $it",
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
