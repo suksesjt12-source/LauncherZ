@@ -66,7 +66,7 @@ def add_resources(path: Path, additions: list[str]) -> None:
         return
     if data.count("</resources>") != 1:
         raise SystemExit(f"Resource closing tag did not match exactly once: {path}")
-    data = data.replace("</resources>", "    " + "\\n    ".join(missing) + "\\n</resources>", 1)
+    data = data.replace("</resources>", "    " + "\n    ".join(missing) + "\n</resources>", 1)
     path.write_text(data, encoding="utf-8")
     print(f"Added {len(missing)} resource entries: {path}")
 
