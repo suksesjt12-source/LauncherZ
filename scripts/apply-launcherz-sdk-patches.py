@@ -49,14 +49,6 @@ EN_ADDITIONS = [
     '<string name="amphora_set_present_mode_rationale">Application preserves the game\'s requested mode. FIFO presents frames in order and may wait for display refresh. Mailbox favors the newest completed frame and may discard older queued frames. Actual behavior depends on the Android display path and driver.</string>',
 ]
 
-ZH_ADDITIONS = [
-    '<string name="amphora_component_wine" translatable="false">Wine</string>',
-    '<string name="amphora_component_fex" translatable="false">FEX</string>',
-    '<string name="amphora_component_dxvk" translatable="false">DXVK</string>',
-    '<string name="amphora_component_vkd3d" translatable="false">vkd3d-proton</string>',
-    '<string name="amphora_group_d3d_title" translatable="false">Direct3D</string>',
-    '<string name="amphora_group_gl_title" translatable="false">Vulkan 封装层与 OpenGL</string>',
-]
 
 def add_resources(path: Path, additions: list[str]) -> None:
     data = path.read_text(encoding="utf-8")
@@ -72,7 +64,7 @@ def add_resources(path: Path, additions: list[str]) -> None:
     print(f"Added {len(missing)} resource entries: {path}")
 
 def main() -> None:
-    if not CATALOG.is_file() or not STRINGS.is_file() or not ZH_STRINGS.is_file():
+    if not CATALOG.is_file() or not STRINGS.is_file():
         raise SystemExit("Pinned SDK display catalog or localized string resources are missing.")
 
     catalog = CATALOG.read_text(encoding="utf-8")
@@ -98,7 +90,6 @@ def main() -> None:
         print("Vulkan Present Mode setting already present.")
 
     add_resources(STRINGS, EN_ADDITIONS)
-    add_resources(ZH_STRINGS, ZH_ADDITIONS)
 
 if __name__ == "__main__":
     main()
