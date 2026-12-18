@@ -7,8 +7,10 @@ ARCHIVE_DIR="${RUNNER_TEMP:-/tmp}/launcherz-runtime"
 mkdir -p "$OUT_DIR" "$ARCHIVE_DIR"
 test -s "$SDK_RECIPE"
 : "${GH_TOKEN:?GH_TOKEN is required to read Amphora Engine releases}"
-
-gh api repos/suksesjt12-source/amphora-engine/releases/latest > "$ARCHIVE_DIR/release.json"
+# Pin the exact PR-tested runtime. Do not silently bundle an older "latest"
+# production release while this runtime is still a test prerelease.
+ENGINE_RUNTIME_TAG="test-amphora-wine-11.0-2bd2a4a61806-wp-android-fsync-probe1-fex-727948a-gfx-95cf1a93"
+gh api "repos/suksesjt12-source/amphora-engine/releases/tags/$ENGINE_RUNTIME_TAG" > "$ARCHIVE_DIR/release.json"
 
 readarray -t META < <(python3 - "$ARCHIVE_DIR/release.json" <<'PY'
 import json, sys
