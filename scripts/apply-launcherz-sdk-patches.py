@@ -50,6 +50,11 @@ EN_ADDITIONS = [
 ]
 
 
+ZH_ADDITIONS = [
+    '<string name="amphora_set_present_mode_summary">选择 Android 显示渲染游戏画面的方式。</string>',
+    '<string name="amphora_set_present_mode_rationale">Application 保留游戏请求的模式。FIFO 按顺序显示帧，可能等待屏幕刷新。Mailbox 优先显示最新完成的帧，并可能丢弃较早排队的帧。实际行为取决于 Android 显示路径和驱动程序。</string>',
+]
+
 def add_resources(path: Path, additions: list[str]) -> None:
     data = path.read_text(encoding="utf-8")
     data = data.replace(chr(92) + "'s", "&apos;s")
@@ -64,7 +69,7 @@ def add_resources(path: Path, additions: list[str]) -> None:
     print(f"Added {len(missing)} resource entries: {path}")
 
 def main() -> None:
-    if not CATALOG.is_file() or not STRINGS.is_file():
+    if not CATALOG.is_file() or not STRINGS.is_file() or not ZH_STRINGS.is_file():
         raise SystemExit("Pinned SDK display catalog or localized string resources are missing.")
 
     catalog = CATALOG.read_text(encoding="utf-8")
@@ -90,6 +95,7 @@ def main() -> None:
         print("Vulkan Present Mode setting already present.")
 
     add_resources(STRINGS, EN_ADDITIONS)
+    add_resources(ZH_STRINGS, ZH_ADDITIONS)
 
 if __name__ == "__main__":
     main()
