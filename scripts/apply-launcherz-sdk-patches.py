@@ -57,7 +57,6 @@ ZH_ADDITIONS = [
 
 def add_resources(path: Path, additions: list[str]) -> None:
     data = path.read_text(encoding="utf-8")
-    data = data.replace(chr(92) + "'", "&apos;")
     missing = [line for line in additions if line.split('"')[1] not in data]
     if not missing and data == path.read_text(encoding="utf-8"):
         print(f"Resource keys already present: {path}")
