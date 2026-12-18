@@ -99,6 +99,34 @@ jobs:
           LAUNCHERZ_KEY_PASSWORD: ${{ secrets.LAUNCHERZ_KEY_PASSWORD }}
         run: gradle --parallel --build-cache --configuration-cache --console=plain :app:assembleRelease
 
+      - name: Verify bundled runtime and APK signature
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          python3 - "$APK" app/src/main/assets/amphora/recipe.json <<'PY'
+          import hashlib, json, sys, zipfile
+          apk, recipe_path = sys.argv[1:]
+          recipe = json.load(open(recipe_path, encoding="utf-8"))
+          name = recipe["runtime"]["name"]
+          expected = recipe["runtime"]["sha256"]
+          with zipfile.ZipFile(apk) as z:
+              assets = set(z.namelist())
+              archive_path = f"assets/amphora/{name}.tar.xz"
+              if archive_path not in assets or "assets/amphora/recipe.json" not in assets:
+                  raise SystemExit("APK is missing the runtime archive or LauncherZ recipe override")
+              actual = hashlib.sha256(z.read(archive_path)).hexdigest()
+              if actual != expected:
+                  raise SystemExit("Bundled runtime SHA-256 does not match the recipe")
+              embedded = json.loads(z.read("assets/amphora/recipe.json"))
+              if embedded["runtime"]["name"] != name:
+                  raise SystemExit("SDK-visible recipe does not select the bundled runtime")
+          print(f"Verified APK runtime: {name} ({expected})")
+          PY
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+
       - name: Report APK size
         run: |
           APK="app/build/outputs/apk/release/app-release.apk"
