@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path("amphora-sdk/sdk/src/main")
 CATALOG = ROOT / "kotlin/build/amphora/sdk/settings/CatalogDisplay.kt"
 STRINGS = ROOT / "res/values/strings.xml"
+ZH_STRINGS = ROOT / "res/values-zh-rCN/strings.xml"
 
 SETTING = """    add(
         SettingSpec(
@@ -43,13 +44,37 @@ SETTING = """    add(
     )
 """
 
+EN_ADDITIONS = [
+    '<string name="amphora_set_present_mode_summary">Select how Android presents rendered game frames.</string>',
+    '<string name="amphora_set_present_mode_rationale">Application preserves the game\'s requested mode. FIFO presents frames in order and may wait for display refresh. Mailbox favors the newest completed frame and may discard older queued frames. Actual behavior depends on the Android display path and driver.</string>',
+]
+
+ZH_ADDITIONS = [
+    '<string name="amphora_component_wine" translatable="false">Wine</string>',
+    '<string name="amphora_component_fex" translatable="false">FEX</string>',
+    '<string name="amphora_component_dxvk" translatable="false">DXVK</string>',
+    '<string name="amphora_component_vkd3d" translatable="false">vkd3d-proton</string>',
+    '<string name="amphora_group_d3d_title" translatable="false">Direct3D</string>',
+    '<string name="amphora_group_gl_title" translatable="false">Vulkan 封装层与 OpenGL</string>',
+]
+
+def add_resources(path: Path, additions: list[str]) -> None:
+    data = path.read_text(encoding="utf-8")
+    missing = [line for line in additions if line.split('"')[1] not in data]
+    if not missing:
+        print(f"Resource keys already present: {path}")
+        return
+    if data.count("</resources>") != 1:
+        raise SystemExit(f"Resource closing tag did not match exactly once: {path}")
+    data = data.replace("</resources>", "    " + "\\n    ".join(missing) + "\\n</resources>", 1)
+    path.write_text(data, encoding="utf-8")
+    print(f"Added {len(missing)} resource entries: {path}")
+
 def main() -> None:
-    if not CATALOG.is_file() or not STRINGS.is_file():
-        raise SystemExit("Pinned SDK display catalog or string resources are missing.")
+    if not CATALOG.is_file() or not STRINGS.is_file() or not ZH_STRINGS.is_file():
+        raise SystemExit("Pinned SDK display catalog or localized string resources are missing.")
 
     catalog = CATALOG.read_text(encoding="utf-8")
-    strings = STRINGS.read_text(encoding="utf-8")
-
     setting_id = 'id = "display.presentMode"'
     if setting_id not in catalog:
         anchor = '''    val g = SettingGroup.Display
@@ -71,19 +96,8 @@ def main() -> None:
     else:
         print("Vulkan Present Mode setting already present.")
 
-    additions = [
-        '<string name="amphora_set_present_mode_summary">Select how Android presents rendered game frames.</string>',
-        '<string name="amphora_set_present_mode_rationale">Application preserves the game\'s requested mode. FIFO presents frames in order and may wait for display refresh. Mailbox favors the newest completed frame and may discard older queued frames. Actual behavior depends on the Android display path and driver.</string>',
-    ]
-    missing = [line for line in additions if line.split('"')[1] not in strings]
-    if missing:
-        if strings.count("</resources>") != 1:
-            raise SystemExit("SDK strings resource closing tag did not match exactly once.")
-        strings = strings.replace("</resources>", "    " + "\\n    ".join(missing) + "\\n</resources>", 1)
-        STRINGS.write_text(strings, encoding="utf-8")
-        print("Added localized fallback descriptions for Vulkan Present Mode.")
-    else:
-        print("Vulkan Present Mode strings already present.")
+    add_resources(STRINGS, EN_ADDITIONS)
+    add_resources(ZH_STRINGS, ZH_ADDITIONS)
 
 if __name__ == "__main__":
     main()
