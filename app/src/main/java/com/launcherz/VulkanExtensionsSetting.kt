@@ -30,10 +30,10 @@ internal fun VulkanExtensionsSettingRow(
     onHiddenExtensionsChanged: (Set<String>) -> Unit,
 ) {
     var showDialog by remember { mutableStateOf(false) }
+    val available = snapshot?.deviceExtensions.orEmpty()
+    val effectiveHidden = hiddenExtensions.intersect(available.toSet())
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text("Exposed Vulkan Extensions", style = MaterialTheme.typography.labelLarge)
-        val available = snapshot?.deviceExtensions.orEmpty()
-        val effectiveHidden = hiddenExtensions.intersect(available.toSet())
         Text(
             when {
                 snapshot == null -> "Memuat daftar extension dari ICD Vulkan Android..."
@@ -54,7 +54,6 @@ internal fun VulkanExtensionsSettingRow(
     }
 
     if (showDialog) {
-        val available = snapshot?.deviceExtensions.orEmpty()
         AlertDialog(
             onDismissRequest = { showDialog = false },
             title = { Text("Exposed Vulkan Extensions") },
