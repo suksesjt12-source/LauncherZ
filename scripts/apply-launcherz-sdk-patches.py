@@ -1,46 +1,93 @@
 #!/usr/bin/env python3
-"""Apply LauncherZ-owned integration patches to the pinned SDK before compilation."""
+"""Apply LauncherZ-owned settings integration to the pinned Amphora SDK."""
 
 from pathlib import Path
 
-TARGET = Path("amphora-sdk/sdk/src/main/kotlin/build/amphora/sdk/settings/EffectiveConfig.kt")
+ROOT = Path("amphora-sdk/sdk/src/main")
+CATALOG = ROOT / "kotlin/build/amphora/sdk/settings/CatalogDisplay.kt"
+STRINGS = ROOT / "res/values/strings.xml"
+
+SETTING = """    add(
+        SettingSpec(
+            id = "display.presentMode",
+            group = g,
+            level = SettingLevel.Basic,
+            type =
+            SettingType.Choice(
+                listOf(
+                    ChoiceOption("application", "Application"),
+                    ChoiceOption("fifo", "FIFO"),
+                    ChoiceOption("mailbox", "Mailbox"),
+                ),
+            ),
+            default = "application",
+            scope = SettingScope.Both,
+            doc =
+            SettingDoc(
+                title = "Vulkan Present Mode",
+                titleRes = null,
+                summary = "Select how Android presents rendered game frames.",
+                summaryRes = R.string.amphora_set_present_mode_summary,
+                rationale =
+                "Application preserves the game's requested mode. FIFO presents frames in order and may wait " +
+                    "for display refresh. Mailbox favors the newest completed frame and may discard older " +
+                    "queued frames. Actual behavior depends on the Android display path and driver.",
+                rationaleRes = R.string.amphora_set_present_mode_rationale,
+                verify = "Effective Config lists WINE_ANDROID_PRESENT_MODE when FIFO or Mailbox is selected.",
+            ),
+            targets = listOf("WINE_ANDROID_PRESENT_MODE (Android Vulkan swapchain policy)"),
+            effect = {
+                if (it == "application") {
+                    env.remove("WINE_ANDROID_PRESENT_MODE")
+                } else {
+                    env("WINE_ANDROID_PRESENT_MODE", it)
+                }
+            },
+        ),
+    )
+"""
 
 def main() -> None:
-    if not TARGET.is_file():
-        raise SystemExit(f"Pinned SDK source not found: {TARGET}")
+    if not CATALOG.is_file() or not STRINGS.is_file():
+        raise SystemExit("Pinned SDK display catalog or string resources are missing.")
 
-    source = TARGET.read_text(encoding="utf-8")
-    old_guard = """if (!isValidEnvEntry(name, value) || isReservedEngineEnv(name) || name in engineKeys) {"""
-    new_guard = """if (
-                    !isValidEnvEntry(name, value) ||
-                    (isReservedEngineEnv(name) && !isAllowedLauncherEnvOverride(name, value)) ||
-                    name in engineKeys
-                ) {"""
+    catalog = CATALOG.read_text(encoding="utf-8")
+    strings = STRINGS.read_text(encoding="utf-8")
 
-    helper = """        /** The one runtime control LauncherZ is allowed to pass through the protected namespace. */
-        internal fun isAllowedLauncherEnvOverride(name: String, value: String): Boolean =
-            name == "WINE_ANDROID_PRESENT_MODE" && value in setOf("fifo", "mailbox")
+    setting_id = 'id = "display.presentMode"'
+    if setting_id not in catalog:
+        anchor = '''    val g = SettingGroup.Display
+    add(
+        SettingSpec(
+            id = "display.frameRate",'''
+        if catalog.count(anchor) != 1:
+            raise SystemExit("Display catalog insertion point did not match exactly once.")
+        catalog = catalog.replace(
+            anchor,
+            '''    val g = SettingGroup.Display
+''' + SETTING + '''    add(
+        SettingSpec(
+            id = "display.frameRate",''',
+            1,
+        )
+        CATALOG.write_text(catalog, encoding="utf-8")
+        print("Added per-game/global Vulkan Present Mode setting.")
+    else:
+        print("Vulkan Present Mode setting already present.")
 
-"""
-
-    if "isAllowedLauncherEnvOverride(name, value)" in source:
-        print("LauncherZ Present Mode patch already applied.")
-        return
-
-    if source.count(old_guard) != 1:
-        raise SystemExit("SDK overlay guard did not match exactly once; refusing an unsafe patch.")
-
-    reserved_anchor = """        internal fun isReservedEngineEnv(name: String): Boolean =
-            name in RESERVED_ENGINE_KEYS || RESERVED_ENGINE_PREFIXES.any { name.startsWith(it) }
-
-"""
-    if source.count(reserved_anchor) != 1:
-        raise SystemExit("SDK reserved-environment declaration did not match exactly once.")
-
-    source = source.replace(reserved_anchor, reserved_anchor + helper, 1)
-    source = source.replace(old_guard, new_guard, 1)
-    TARGET.write_text(source, encoding="utf-8")
-    print("Applied LauncherZ-only WINE_ANDROID_PRESENT_MODE allowlist (fifo/mailbox).")
+    additions = [
+        '<string name="amphora_set_present_mode_summary">Select how Android presents rendered game frames.</string>',
+        '<string name="amphora_set_present_mode_rationale">Application preserves the game\'s requested mode. FIFO presents frames in order and may wait for display refresh. Mailbox favors the newest completed frame and may discard older queued frames. Actual behavior depends on the Android display path and driver.</string>',
+    ]
+    missing = [line for line in additions if line.split('"')[1] not in strings]
+    if missing:
+        if strings.count("</resources>") != 1:
+            raise SystemExit("SDK strings resource closing tag did not match exactly once.")
+        strings = strings.replace("</resources>", "    " + "\\n    ".join(missing) + "\\n</resources>", 1)
+        STRINGS.write_text(strings, encoding="utf-8")
+        print("Added localized fallback descriptions for Vulkan Present Mode.")
+    else:
+        print("Vulkan Present Mode strings already present.")
 
 if __name__ == "__main__":
     main()
