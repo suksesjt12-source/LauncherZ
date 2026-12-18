@@ -33,11 +33,12 @@ internal fun VulkanExtensionsSettingRow(
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text("Exposed Vulkan Extensions", style = MaterialTheme.typography.labelLarge)
         val available = snapshot?.deviceExtensions.orEmpty()
+        val effectiveHidden = hiddenExtensions.intersect(available.toSet())
         Text(
             when {
-                snapshot == null -> "Memuat daftar extension dari driver Vulkan..."
+                snapshot == null -> "Memuat daftar extension dari ICD Vulkan Android..."
                 snapshot.error != null -> "Enumerasi gagal: ${snapshot.error}"
-                else -> "${available.size} device extensions tersedia · ${hiddenExtensions.size} disembunyikan"
+                else -> "${available.size} extension dilaporkan driver · ${effectiveHidden.size} masuk blacklist"
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -48,7 +49,7 @@ internal fun VulkanExtensionsSettingRow(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Atur extension", modifier = Modifier.weight(1f))
-            Text("${(available.size - hiddenExtensions.size).coerceAtLeast(0)} aktif")
+            Text("${(available.size - effectiveHidden.size).coerceAtLeast(0)} aktif")
         }
     }
 
@@ -60,7 +61,7 @@ internal fun VulkanExtensionsSettingRow(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Extension yang dicentang akan diekspos melalui wrapper. Matikan centang untuk memasukkannya ke blacklist. Default: semua extension driver diekspos.",
+                        "Daftar ini berasal dari ICD Vulkan Android (driver dasar), bukan hasil enumerasi setelah wrapper. Wrapper hanya mengekspos extension yang tersedia di tabel kompatibilitasnya. Matikan centang untuk memasukkan nama extension ke blacklist wrapper. Extension instance dan fitur core/promoted tidak difilter oleh daftar ini.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -70,7 +71,7 @@ internal fun VulkanExtensionsSettingRow(
                             style = MaterialTheme.typography.labelMedium,
                         )
                         Text(
-                            "Instance extensions: ${it.instanceExtensions.size} (hanya informasi; tidak difilter)",
+                            "Instance extensions: ${it.instanceExtensions.size} (informasi saja; tidak difilter)",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -85,7 +86,7 @@ internal fun VulkanExtensionsSettingRow(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Checkbox(
-                                    checked = extension !in hiddenExtensions,
+                                    checked = extension !in effectiveHidden,
                                     onCheckedChange = { expose ->
                                         onHiddenExtensionsChanged(
                                             if (expose) hiddenExtensions - extension
