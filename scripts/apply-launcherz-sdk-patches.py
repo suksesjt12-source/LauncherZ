@@ -37,11 +37,7 @@ SETTING = """    add(
             ),
             targets = listOf("WINE_ANDROID_PRESENT_MODE (Android Vulkan swapchain policy)"),
             effect = {
-                if (it == "application") {
-                    env.remove("WINE_ANDROID_PRESENT_MODE")
-                } else {
-                    env("WINE_ANDROID_PRESENT_MODE", it)
-                }
+                if (it != "application") env("WINE_ANDROID_PRESENT_MODE", it)
             },
         ),
     )
