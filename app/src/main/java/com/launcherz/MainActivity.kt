@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
     private var settingsGame by mutableStateOf<Game?>(null)
     private var gameSettings by mutableStateOf<ResolvedSettings?>(null)
     private var presentMode by mutableStateOf("application")
+    private var deviceCapabilities by mutableStateOf<DeviceCapabilities?>(null)
 
     private val gameFolderPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -184,6 +185,7 @@ class MainActivity : ComponentActivity() {
                     progressLabel = progressLabel,
                     busy = busy,
                     message = message,
+                    deviceCapabilities = deviceCapabilities,
                     pendingExecutables = pendingExecutables,
                     pendingRoot = pendingGameRoot,
                     onAddGame = { if (!busy) gameFolderPicker.launch(null) },
@@ -205,6 +207,15 @@ class MainActivity : ComponentActivity() {
                         gameSettings = null
                     }
                 )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            deviceCapabilities = withContext(Dispatchers.IO) {
+                DeviceCapabilities.probe(applicationContext)
             }
         }
     }
@@ -607,6 +618,7 @@ private fun LauncherScreen(
     progressLabel: String,
     busy: Boolean,
     message: String,
+    deviceCapabilities: DeviceCapabilities?,
     pendingExecutables: List<File>,
     pendingRoot: File?,
     onAddGame: () -> Unit,
@@ -701,6 +713,9 @@ private fun LauncherScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Game", style = MaterialTheme.typography.headlineSmall)
                 }
+            }
+            item {
+                DeviceCapabilitiesCard(deviceCapabilities)
             }
             if (!runtimeReady) {
                 item {
