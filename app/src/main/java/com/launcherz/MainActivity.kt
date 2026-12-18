@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
     private var pendingFolderUri: Uri? = null
     private var settingsGame by mutableStateOf<Game?>(null)
     private var gameSettings by mutableStateOf<ResolvedSettings?>(null)
-    private var presentMode by mutableStateOf("mailbox")
+    private var presentMode by mutableStateOf("application")
 
     private val gameFolderPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -324,7 +324,7 @@ class MainActivity : ComponentActivity() {
     private fun openGameSettings(game: Game) {
         settingsGame = game
         presentMode = getSharedPreferences("launcherz", MODE_PRIVATE)
-            .getString("present_mode_${game.id}", "mailbox") ?: "mailbox"
+            .getString("present_mode_${game.id}", "application") ?: "application"
         gameSettings = null
         lifecycleScope.launch {
             gameSettings = sdk.settings.game(game).first()
@@ -332,7 +332,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun changePresentMode(value: String) {
-        if (value !in setOf("fifo", "mailbox")) return
+        if (value !in setOf("application", "fifo", "mailbox")) return
         val game = settingsGame ?: return
         presentMode = value
         getSharedPreferences("launcherz", MODE_PRIVATE).edit()
@@ -365,10 +365,15 @@ class MainActivity : ComponentActivity() {
         message = "Menyiapkan sesi game..."
         lifecycleScope.launch {
             val selectedPresentMode = getSharedPreferences("launcherz", MODE_PRIVATE)
-                .getString("present_mode_${game.id}", "mailbox") ?: "mailbox"
+                .getString("present_mode_${game.id}", "application") ?: "application"
+            val launchExtras = if (selectedPresentMode == "application") {
+                LaunchExtras()
+            } else {
+                LaunchExtras(env = mapOf("WINE_ANDROID_PRESENT_MODE" to selectedPresentMode))
+            }
             when (val result = sdk.sessions.launch(
                 LaunchTarget.Play(game),
-                extras = LaunchExtras(env = mapOf("WINE_ANDROID_PRESENT_MODE" to selectedPresentMode))
+                extras = launchExtras
             )) {
                 is LaunchResult.Started -> message = "Sesi '${game.title}' berhasil dimulai."
                 is LaunchResult.Busy -> message = "Masih ada sesi game yang berjalan."
@@ -466,16 +471,20 @@ private fun PresentModeRow(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Vulkan Present Mode", style = MaterialTheme.typography.labelLarge)
         Text(
-            "Mailbox mengutamakan frame terbaru dengan antrean lebih pendek. FIFO adalah mode kompatibilitas.",
+            "Application mengikuti pilihan game/driver. Mailbox mengutamakan frame terbaru; FIFO menjaga urutan frame dan kompatibilitas.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Box {
             OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (value == "mailbox") "Mailbox" else "FIFO", modifier = Modifier.weight(1f))
+                Text(when (value) { "mailbox" -> "Mailbox"; "fifo" -> "FIFO"; else -> "Application" }, modifier = Modifier.weight(1f))
                 Icon(Icons.Default.Settings, contentDescription = null)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(
+                    text = { Text("Application") },
+                    onClick = { expanded = false; onSelected("application") }
+                )
                 DropdownMenuItem(
                     text = { Text("Mailbox") },
                     onClick = { expanded = false; onSelected("mailbox") }
