@@ -428,6 +428,9 @@ private fun GameSettingsDialog(
     presentMode: String,
     onChange: (String, String) -> Unit,
     onChangePresentMode: (String) -> Unit,
+    vulkanExtensions: VulkanExtensionSnapshot?,
+    hiddenVulkanExtensions: Set<String>,
+    onChangeHiddenVulkanExtensions: (Set<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -442,6 +445,13 @@ private fun GameSettingsDialog(
             ) {
                 item(key = "launcherz_present_mode") {
                     PresentModeRow(value = presentMode, onSelected = onChangePresentMode)
+                }
+                item(key = "launcherz_vulkan_extensions") {
+                    VulkanExtensionsSettingRow(
+                        snapshot = vulkanExtensions,
+                        hiddenExtensions = hiddenVulkanExtensions,
+                        onHiddenExtensionsChanged = onChangeHiddenVulkanExtensions,
+                    )
                 }
                 groups.forEach { group ->
                     val specs = SettingsCatalog.all.filter {
@@ -643,6 +653,8 @@ private fun LauncherScreen(
     busy: Boolean,
     message: String,
     deviceCapabilities: DeviceCapabilities?,
+    vulkanExtensions: VulkanExtensionSnapshot?,
+    hiddenVulkanExtensions: Set<String>,
     pendingExecutables: List<File>,
     pendingRoot: File?,
     onAddGame: () -> Unit,
@@ -656,6 +668,7 @@ private fun LauncherScreen(
     onOpenSettings: (Game) -> Unit,
     onChangeSetting: (String, String) -> Unit,
     onChangePresentMode: (String) -> Unit,
+    onChangeHiddenVulkanExtensions: (Set<String>) -> Unit,
     onCloseSettings: () -> Unit
 ) {
     if (settingsGame != null) {
@@ -673,6 +686,9 @@ private fun LauncherScreen(
                 presentMode = presentMode,
                 onChange = onChangeSetting,
                 onChangePresentMode = onChangePresentMode,
+                vulkanExtensions = vulkanExtensions,
+                hiddenVulkanExtensions = hiddenVulkanExtensions,
+                onChangeHiddenVulkanExtensions = onChangeHiddenVulkanExtensions,
                 onDismiss = onCloseSettings
             )
         }
