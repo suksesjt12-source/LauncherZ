@@ -117,6 +117,9 @@ class MainActivity : ComponentActivity() {
                     sdk.library.games.collect { value -> games = value.orEmpty().filterNot { it.hidden } }
                 }
                 lifecycleScope.launch {
+                    restoreLastGame()
+                }
+                lifecycleScope.launch {
                     sdk.runtime.state.collect { state ->
                         runtimeState = state
                         when (state) {
@@ -319,6 +322,34 @@ class MainActivity : ComponentActivity() {
         }.getOrNull()
     }
 
+    private fun rememberLastGame(root: File, executable: File) {
+        getSharedPreferences("launcherz", MODE_PRIVATE).edit()
+            .putString("last_game_root", root.absolutePath)
+            .putString("last_game_executable", executable.absolutePath)
+            .apply()
+    }
+
+    private suspend fun restoreLastGame() {
+        val prefs = getSharedPreferences("launcherz", MODE_PRIVATE)
+        val rootPath = prefs.getString("last_game_root", null) ?: return
+        val executablePath = prefs.getString("last_game_executable", null) ?: return
+        val root = File(rootPath).canonicalFile
+        val executable = File(executablePath).canonicalFile
+        val rootPrefix = root.path.trimEnd(File.separatorChar) + File.separator
+        if (!root.isDirectory || !root.canRead() || !executable.isFile ||
+            !(executable.path == root.path || executable.path.startsWith(rootPrefix))
+        ) {
+            message = "Lokasi game tersimpan tidak tersedia. Pilih folder game sekali lagi."
+            return
+        }
+
+        when (val result = sdk.library.add(executable, rootDir = root, title = root.name)) {
+            is AddResult.Added -> message = "Game '${result.game.title}' dipulihkan dari pilihan sebelumnya."
+            is AddResult.AlreadyAdded -> Unit
+            is AddResult.Rejected -> message = "Game tersimpan tidak dapat dipulihkan: ${result.reason}"
+        }
+    }
+
     private fun registerExecutable(executable: File) {
         val root = pendingGameRoot ?: return
         pendingExecutables = emptyList()
@@ -329,8 +360,14 @@ class MainActivity : ComponentActivity() {
         message = "Menambahkan game..."
         lifecycleScope.launch {
             when (val result = sdk.library.add(executable, rootDir = root, title = root.name)) {
-                is AddResult.Added -> message = "Game '${result.game.title}' berhasil ditambahkan. File asli tidak dipindahkan."
-                is AddResult.AlreadyAdded -> message = "Game '${result.game.title}' sudah ada di pustaka."
+                is AddResult.Added -> {
+                    rememberLastGame(root, executable)
+                    message = "Game '${result.game.title}' berhasil ditambahkan. Pilihan game disimpan."
+                }
+                is AddResult.AlreadyAdded -> {
+                    rememberLastGame(root, executable)
+                    message = "Game '${result.game.title}' sudah ada di pustaka. Pilihan game disimpan."
+                }
                 is AddResult.Rejected -> message = "Game tidak dapat didaftarkan: ${result.reason}"
             }
             busy = false
